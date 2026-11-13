@@ -1,0 +1,79 @@
+# 模板：复制到项目仓库 .github/workflows/project-release.yml（布局同本目录，无需重命名）。
+# 复制后零必改；锁版本 / CI 仓库搬家的变更点见 .github/CI-USAGE.md。
+# 项目仓库推 v* Tag → 导出成品并发布为本项目仓库的 Release。
+#
+# 面板入参留空即读契约，填了则覆盖契约的同名维度；tag 不属于契约。
+name: 🚀 Project Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布到的 Tag；留空取触发的 Tag，分支手动触发须填。
+        required: false
+        default: ""
+        type: string
+      presets:
+        description: >-
+          要导出的预设名（项目 export_presets.cfg 中的 name，逗号分隔）。
+          留空则读契约 export.presets（再留空 = 项目全部预设）。
+        required: false
+        default: ""
+        type: string
+      export-type:
+        description: >-
+          official=用官方导出模板；custom_build=先按契约引擎编译导出模板。
+          留空读契约 export.type。
+        required: false
+        default: ""
+        type: string
+      editor-version:
+        description: 官方编辑器版本（如 4.7.2-stable）。留空读契约 export.editor_version。
+        required: false
+        default: ""
+        type: string
+      scons-flags:
+        description: 编译导出模板时的附加 SCons 标志（覆写契约 build.scons_flags）。仅 custom_build 生效。
+        required: false
+        default: ""
+        type: string
+      profile:
+        description: >-
+          编译导出模板时的 SCons profile 来源覆写（覆写契约 build.paths.profile）。
+          留空读契约；仅 custom_build 生效。
+        required: false
+        default: ""
+        type: string
+      build-profile:
+        description: >-
+          编译导出模板时的 build profile（.gdbuild）来源覆写
+          （覆写契约 build.paths.build_profile）。留空读契约；仅 custom_build 生效。
+        required: false
+        default: ""
+        type: string
+      draft:
+        description: Release 不存在时创建为草稿（不公开发布）。
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write # 创建 / 上传 Release 到本项目仓库
+
+jobs:
+  release:
+    uses: JayWanX/godot_ci/.github/workflows/project-release.yml@main
+    with:
+      # 逐项透传，留空即契约值。
+      tag: ${{ inputs.tag }}
+      presets: ${{ inputs.presets }}
+      export-type: ${{ inputs.export-type }}
+      editor-version: ${{ inputs.editor-version }}
+      scons-flags: ${{ inputs.scons-flags }}
+      profile: ${{ inputs.profile }}
+      build-profile: ${{ inputs.build-profile }}
+      draft: ${{ inputs.draft }}
+      caller-uses-ref: main # 与上面 uses:@main 同值
+    secrets: inherit

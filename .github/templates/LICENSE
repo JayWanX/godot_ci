@@ -1,0 +1,40 @@
+MIT License
+
+Copyright (c) 2026 Jay Wan
+
+This license covers every file under `.github/templates/` in the Godot CI
+source repository. Those files land in a project repository as:
+
+  .github/ci-contract.json      .github/workflows/build.yml
+  .github/ci-hooks.json         .github/workflows/export.yml
+  .github/CI-USAGE.md           .github/workflows/project-release.yml
+  .github/CI-LICENSE.txt        .github/workflows/engine-release.yml
+  (this file)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of these template files and associated documentation files (the "Templates"),
+to deal in the Templates without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Templates, and to permit persons to whom the Templates are
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Templates.
+
+THE TEMPLATES ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE TEMPLATES OR THE USE OR OTHER DEALINGS IN THE
+TEMPLATES.
+
+------------------------------------------------------------------------------
+
+Scope / 范围
+
+`.github/templates/` 下的全部文件：MIT（本文件）。
+本仓库其余全部文件：GNU GPL v3 或更新版本（源仓库根目录 `LICENSE`）。
+
+Every file under `.github/templates/`: MIT (this file).
+Every other file in the repository: GNU GPL v3 or later (root `LICENSE`).

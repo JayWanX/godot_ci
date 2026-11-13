@@ -1,0 +1,85 @@
+# 模板：复制到项目仓库 .github/workflows/engine-release.yml（布局同本目录，无需重命名）。
+# 复制后零必改；锁版本 / CI 仓库搬家的变更点见 .github/CI-USAGE.md。
+# 按本项目契约编译引擎，产物上传为本项目仓库的 Release 附件（引擎快照）。
+#
+# 面板入参留空即读契约，填了则覆盖契约的同名维度；tag 不属于契约。
+name: 🏗️ Engine Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 发布到该 Tag 的 Release；留空用 CI 侧默认 engine-snapshot。
+        required: false
+        default: ""
+        type: string
+      engine-source:
+        description: >-
+          引擎来源 owner/repo[@ref]（如 godotengine/godot@4.7.2-stable）。
+          留空则读契约 engine.source。
+        required: false
+        default: ""
+        type: string
+      engine-ref:
+        description: 引擎引用，覆盖 engine-source 里的 @ref。留空用 engine-source 的 @ref。
+        required: false
+        default: ""
+        type: string
+      target:
+        description: >-
+          构建目标，逗号分隔可多值（如 editor,template_release 一次出齐编辑器与模板）。
+          留空则读契约 engine.target。
+        required: false
+        default: ""
+        type: string
+      platform:
+        description: 构建平台，逗号分隔（如 linux,windows）。留空则读契约 engine.platform。
+        required: false
+        default: ""
+        type: string
+      scons-flags:
+        description: 附加 SCons 标志（覆写契约 build.scons_flags）。留空读契约。
+        required: false
+        default: ""
+        type: string
+      profile:
+        description: >-
+          SCons profile 来源覆写（覆写契约 build.paths.profile）。留空读契约；
+          local:<path> 或 remote:<owner/repo>[@<ref>][:<path>]。
+        required: false
+        default: ""
+        type: string
+      build-profile:
+        description: >-
+          build profile（.gdbuild）来源覆写（覆写契约 build.paths.build_profile）。
+          留空读契约。
+        required: false
+        default: ""
+        type: string
+      custom-modules:
+        description: >-
+          自定义模块来源条目，逗号分隔（覆写契约 build.modules）。留空读契约；
+          每条写 local:<path> 或 remote:<owner/repo>[@<ref>][:<path>]。
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write # 创建 / 上传 Release 到本项目仓库
+
+jobs:
+  engine-release:
+    uses: JayWanX/godot_ci/.github/workflows/engine-release.yml@main
+    with:
+      # 逐项透传，留空即契约值。
+      tag: ${{ inputs.tag }}
+      engine-source: ${{ inputs.engine-source }}
+      engine-ref: ${{ inputs.engine-ref }}
+      target: ${{ inputs.target }}
+      platform: ${{ inputs.platform }}
+      scons-flags: ${{ inputs.scons-flags }}
+      profile: ${{ inputs.profile }}
+      build-profile: ${{ inputs.build-profile }}
+      custom-modules: ${{ inputs.custom-modules }}
+      caller-uses-ref: main # 与上面 uses:@main 同值
+    secrets: inherit
