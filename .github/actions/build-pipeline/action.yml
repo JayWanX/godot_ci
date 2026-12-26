@@ -321,7 +321,13 @@ runs:
     - name: 安装 WinRT 组件
       if: inputs.platform == 'windows' && steps.detect-deps.outputs.need-winrt == 'true'
       shell: bash
-      run: python ./misc/scripts/install_winrt.py
+      run: |
+        # Godot 4.8 起移除了 misc/scripts/install_winrt.py，缺失时跳过。
+        if [ -f ./misc/scripts/install_winrt.py ]; then
+          python ./misc/scripts/install_winrt.py
+        else
+          echo "::notice::引擎源码无 install_winrt.py（4.8+ 已移除），跳过 WinRT 安装"
+        fi
 
     - name: 安装 ANGLE
       if: (inputs.platform == 'windows' || inputs.platform == 'macos') && steps.detect-deps.outputs.need-angle == 'true'
