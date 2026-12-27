@@ -24,7 +24,7 @@
       "editor_archive": "linux.x86_64"
     },
     "windows": {
-      "build_runner": "windows-2022", // 锁 2022：与 Godot 官方 VS2022 工具链一致（windows-latest 已迁 2025）
+      "build_runner": "windows-2025", // 对齐 ANGLE MSVC 预编译工具集：chromium/8118.1 起在 windows-2025/VS2026 构建，win22 的 14.3x STL 缺 __std_* 符号致 LNK1120；windows-latest 亦已迁 2025
       "export_runner": "ubuntu-22.04", // 默认 Linux 交叉导出；需 Authenticode 签名时改 "windows-2022"
       "editor_archive": "linux.x86_64" // 交叉导出用 Linux 编辑器；改原生时用 "win64.exe"
     },
