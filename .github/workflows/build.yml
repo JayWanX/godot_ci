@@ -199,6 +199,13 @@ jobs:
       toolchain-json: ${{ steps.resolve.outputs.toolchain-json }}
       runner-json: ${{ steps.resolve.outputs.runner-json }}
       platforms-json: ${{ steps.resolve.outputs.platforms-json }}
+      # 平台矩阵源转发：resolve job outputs 同为白名单制，漏转发则平台 job 引用
+      # 空串、fromJSON 期炸、reusable workflow 实例化失败且不留 check run（run 11 实况）。
+      arches-json-linux: ${{ steps.resolve.outputs.arches-json-linux }}
+      arches-json-windows: ${{ steps.resolve.outputs.arches-json-windows }}
+      arches-json-android: ${{ steps.resolve.outputs.arches-json-android }}
+      arches-json-ios: ${{ steps.resolve.outputs.arches-json-ios }}
+      arches-json-visionos: ${{ steps.resolve.outputs.arches-json-visionos }}
       hooks-bundle: ${{ steps.resolve.outputs.hooks-bundle }}
       hooks-sha: ${{ steps.resolve.outputs.hooks-sha }}
       ci-repository: ${{ steps.resolve.outputs.ci-repository }}
@@ -328,6 +335,10 @@ jobs:
     uses: $/.github/workflows/linux-build.yml
     with:
       runs-on: ${{ fromJSON(needs.resolve.outputs.platforms-json).linux.build_runner }}
+      # 架构数组：空列表退化 [""]（单值空串 = 旧版单架构行为），由平台 workflow 展开为矩阵
+      # 架构对象数组（{arch, runner}）由 resolve 期定形产出（空列表已退化单元素空架构），原样下传。
+      # 空值兜底：resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵。
+      arches-json: ${{ needs.resolve.outputs.arches-json-linux != '' && needs.resolve.outputs.arches-json-linux || '[{"arch":"","runner":""}]' }}  # noqa: fallback
       engine-repo: ${{ needs.resolve.outputs.engine-repo }}
       repo-safe: ${{ needs.resolve.outputs.repo-safe }}
       engine-sha: ${{ needs.resolve.outputs.engine-sha }}
@@ -365,6 +376,10 @@ jobs:
     uses: $/.github/workflows/windows-build.yml
     with:
       runs-on: ${{ fromJSON(needs.resolve.outputs.platforms-json).windows.build_runner }}
+      # 架构数组：空列表退化 [""]（单值空串 = 旧版单架构行为），由平台 workflow 展开为矩阵
+      # 架构对象数组（{arch, runner}）由 resolve 期定形产出（空列表已退化单元素空架构），原样下传。
+      # 空值兜底：resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵。
+      arches-json: ${{ needs.resolve.outputs.arches-json-windows != '' && needs.resolve.outputs.arches-json-windows || '[{"arch":"","runner":""}]' }}  # noqa: fallback
       engine-repo: ${{ needs.resolve.outputs.engine-repo }}
       repo-safe: ${{ needs.resolve.outputs.repo-safe }}
       engine-sha: ${{ needs.resolve.outputs.engine-sha }}
@@ -439,6 +454,10 @@ jobs:
     uses: $/.github/workflows/android-build.yml
     with:
       runs-on: ${{ fromJSON(needs.resolve.outputs.platforms-json).android.build_runner }}
+      # 架构数组：空列表退化 [""]（单值空串 = 旧版单架构行为），由平台 workflow 展开为矩阵
+      # 架构对象数组（{arch, runner}）由 resolve 期定形产出（空列表已退化单元素空架构），原样下传。
+      # 空值兜底：resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵。
+      arches-json: ${{ needs.resolve.outputs.arches-json-android != '' && needs.resolve.outputs.arches-json-android || '[{"arch":"","runner":""}]' }}  # noqa: fallback
       engine-repo: ${{ needs.resolve.outputs.engine-repo }}
       repo-safe: ${{ needs.resolve.outputs.repo-safe }}
       engine-sha: ${{ needs.resolve.outputs.engine-sha }}
@@ -479,6 +498,10 @@ jobs:
     uses: $/.github/workflows/ios-visionos-build.yml
     with:
       runs-on: ${{ fromJSON(needs.resolve.outputs.platforms-json).ios.build_runner }}
+      # 架构数组：空列表退化 [""]（单值空串 = 旧版单架构行为），由平台 workflow 展开为矩阵
+      # 架构对象数组（{arch, runner}）由 resolve 期定形产出（空列表已退化单元素空架构），原样下传。
+      # 空值兜底：resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵。
+      arches-json: ${{ needs.resolve.outputs.arches-json-ios != '' && needs.resolve.outputs.arches-json-ios || '[{"arch":"","runner":""}]' }}  # noqa: fallback
       engine-repo: ${{ needs.resolve.outputs.engine-repo }}
       repo-safe: ${{ needs.resolve.outputs.repo-safe }}
       engine-sha: ${{ needs.resolve.outputs.engine-sha }}
@@ -517,6 +540,10 @@ jobs:
     uses: $/.github/workflows/ios-visionos-build.yml
     with:
       runs-on: ${{ fromJSON(needs.resolve.outputs.platforms-json).visionos.build_runner }}
+      # 架构数组：空列表退化 [""]（单值空串 = 旧版单架构行为），由平台 workflow 展开为矩阵
+      # 架构对象数组（{arch, runner}）由 resolve 期定形产出（空列表已退化单元素空架构），原样下传。
+      # 空值兜底：resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵。
+      arches-json: ${{ needs.resolve.outputs.arches-json-visionos != '' && needs.resolve.outputs.arches-json-visionos || '[{"arch":"","runner":""}]' }}  # noqa: fallback
       engine-repo: ${{ needs.resolve.outputs.engine-repo }}
       repo-safe: ${{ needs.resolve.outputs.repo-safe }}
       engine-sha: ${{ needs.resolve.outputs.engine-sha }}

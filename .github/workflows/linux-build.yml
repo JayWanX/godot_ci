@@ -39,6 +39,14 @@ on:
         required: false
         default: '["editor"]'
         type: string
+      arches-json:
+        description: >-
+          架构对象数组（JSON，如 [{"arch":"x86_64","runner":"ubuntu-24.04"}]），矩阵展开用；
+          由 resolve 期 platforms-json 的 arches 字段经 toJSON 下传。runner 留空 =
+          回落 inputs.runs-on；空数组退化单元素空架构（行为同旧版单架构）。
+        required: false
+        default: '[{"arch":"","runner":""}]'
+        type: string
       scons-flags:
         description: 附加 SCons 编译标志。
         required: false
@@ -141,10 +149,10 @@ permissions:
 
 jobs:
   build:
-    name: Linux 编译 ${{ matrix.target }}
-    runs-on: ${{ inputs.runs-on }}
+    name: Linux 编译 ${{ matrix.target }}${{ matrix.arch.arch != '' && format(' ({0})', matrix.arch.arch) || '' }}
+    runs-on: ${{ matrix.arch.runner != '' && matrix.arch.runner || inputs.runs-on }}
     timeout-minutes: 120
-    # **按档位展开矩阵**：`inputs.target` 可能是 `editor,template_release` 这样的多值，
+    # **按档位 × 架构展开矩阵**：`inputs.target` 可能是 `editor,template_release` 这样的多值，
     # 每个档位独立编一次（各自的缓存键与产物名）。矩阵在**本工作流内部**展开——上游
     # build.yml 的平台 job 是 `uses:` 复用的，actions 不允许对 reusable-workflow job
     # 使用 strategy.matrix，故展开必须落在这一层。
@@ -152,8 +160,10 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets-json) }}
+        arch: ${{ fromJSON(inputs.arches-json) }}
     env:
-      CACHE_KEY: linux_${{ matrix.target }}
+      # 缓存键带架构维度（空 arch 时保持原键，避免无谓失效）
+      CACHE_KEY: linux_${{ matrix.target }}${{ matrix.arch.arch != '' && format('_{0}', matrix.arch.arch) || '' }}
       # secret:<NAME> 钩子能力的值通道：job 级 env 按固定名注入，
       # run_hooks 执行器按清单声明挑出、仅注入该 hook 子进程；不落日志。
       GIT_PAT: ${{ secrets.GIT_PAT }}
@@ -183,7 +193,7 @@ jobs:
         with:
           platform: linux
           target: ${{ matrix.target }}
-          arch: ""
+          arch: ${{ matrix.arch.arch }}
           variant: ""
           artifact-build-naming: ${{ inputs.artifact-build-naming }}
           artifact-prefix: ${{ inputs.artifact-prefix }}
@@ -197,6 +207,7 @@ jobs:
         with:
           platform: linux
           target: ${{ matrix.target }}
+          arch: ${{ matrix.arch.arch }}
           cache-key: ${{ env.CACHE_KEY }}
           engine-sha: ${{ inputs.engine-sha }}
           scons-flags: ${{ inputs.scons-flags }}
@@ -232,4 +243,3 @@ jobs:
           artifact-name: ${{ env.ARTIFACT }}
           retention-days: ${{ inputs.retention-build }}
           enabled: ${{ inputs.upload-artifacts }}
-

@@ -89,6 +89,43 @@ def build_wiring_ok(build_text: str) -> bool:
     return "web-variants-json:" in build_text and expr in build_text
 
 
+def arch_wiring_ok(platform: str, wf_text: str) -> bool:
+    """平台 build workflow 是否把 arches-json 展开成矩阵 arch，接到 prepare-build 与
+    build-pipeline，并在缓存键里带架构维度。"""
+    if "arches-json:" not in wf_text or 'default: \'[{"arch":"","runner":""}]\'' not in wf_text:
+        return False
+    if "arch: ${{ fromJSON(inputs.arches-json) }}" not in wf_text:
+        return False
+    if "cache-key: ${{ env.CACHE_KEY }}" not in wf_text:
+        return False
+    # CACHE_KEY 必须含 matrix.arch 维度
+    cache_lines = [ln for ln in wf_text.splitlines() if "CACHE_KEY:" in ln]
+    if not cache_lines or "matrix.arch" not in cache_lines[0]:
+        return False
+    # 两处调用（prepare-build + build-pipeline）都要显式传 arch（产物名维度）
+    return wf_text.count("arch: ${{ matrix.arch.arch }}") >= 2
+
+
+def android_no_inline_arch(wf_text: str) -> bool:
+    """android-build.yml 不得内联 arch=arm64（走引擎平台默认 / 契约 arch）。"""
+    for line in wf_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith("description:"):
+            continue
+        if "arch=" in stripped and "arch: ${{ matrix.arch.arch }}" not in stripped:
+            return False
+    return True
+
+
+def build_passes_arch(platform: str, build_text: str) -> bool:
+    """build.yml 的平台 job 从 resolve 输出透传 arches-json，且带空值兜底
+    （resolve 输出为空时退化单元素空架构，防 fromJSON('') 炸矩阵）。"""
+    needle = (f"arches-json: ${{{{ needs.resolve.outputs.arches-json-{platform} != '' "
+              f"&& needs.resolve.outputs.arches-json-{platform} "
+              f"|| '[{{\"arch\":\"\",\"runner\":\"\"}}]' }}}}")
+    return needle in build_text
+
+
 # ---------------------------------------------------------------------------
 # 真实资产断言
 # ---------------------------------------------------------------------------
@@ -100,6 +137,48 @@ def t_web_matrix():
     assert no_inline_bad_flags(text), "web-build.yml 内仍有 wasm64 或内联编译参数"
     assert "wasm32" not in text or "arch=wasm32" not in text, \
         "wasm32 不该内联在工作流里（须来自基线）"
+
+
+@check("真实 arch 接线：build.yml 透传、平台 workflow 接 arch、android 无内联 arch=")
+def t_arch_wiring():
+    build_text = BUILD_WF.read_text(encoding="utf-8")
+    for plat in ("linux", "windows", "android", "ios", "visionos"):
+        assert build_passes_arch(plat, build_text), f"build.yml 未透传 {plat}.arch"
+    # resolve job outputs 白名单必须转发 arches-json-*：漏转发时平台 job 引用空串、
+    # fromJSON 期炸、reusable workflow 实例化失败且不留 check run（run 11 实况）。
+    for plat in ("linux", "windows", "android", "ios", "visionos"):
+        needle = f"arches-json-{plat}: ${{{{ steps.resolve.outputs.arches-json-{plat} }}}}"
+        assert needle in build_text, f"build.yml resolve job 未转发 arches-json-{plat}"
+    # composite action 必须声明 arches-json-* 输出：漏声明则 steps.resolve.outputs.*
+    # 恒空（run 10-12 job 凭空消失的根因），build.yml 兜底也救不了空串 fromJSON。
+    action_text = (REAL / "actions" / "resolve-build" / "action.yml").read_text(encoding="utf-8")
+    for plat in ("linux", "windows", "android", "ios", "visionos"):
+        assert f"arches-json-{plat}:" in action_text, \
+            f"resolve-build action.yml 未声明 arches-json-{plat} 输出"
+    for plat in ("linux", "windows", "android"):
+        wf = (REAL / "workflows" / f"{plat}-build.yml").read_text(encoding="utf-8")
+        assert arch_wiring_ok(plat, wf), f"{plat}-build.yml arch 接线不全"
+    ios_wf = (REAL / "workflows" / "ios-visionos-build.yml").read_text(encoding="utf-8")
+    assert arch_wiring_ok("ios-visionos", ios_wf), "ios-visionos-build.yml arch 接线不全"
+    android_wf = (REAL / "workflows" / "android-build.yml").read_text(encoding="utf-8")
+    assert android_no_inline_arch(android_wf), "android-build.yml 仍内联 arch=arm64"
+    # 未接入的平台不传 arch（macOS 用 matrix.arch、Web 用 variants）
+    for plat in ("macos", "web"):
+        assert not build_passes_arch(plat, build_text), f"build.yml 不该给 {plat} 传 arch"
+
+
+@check("注入回归：android 内联 arch=arm64 / 删掉 arch 透传被拒")
+def t_injection_arch_wiring():
+    build_text = BUILD_WF.read_text(encoding="utf-8")
+    lines = [ln for ln in build_text.splitlines() if "arches-json-linux" not in ln]
+    assert not build_passes_arch("linux", "\n".join(lines)), "删掉透传后仍判已接线"
+    android_wf = (REAL / "workflows" / "android-build.yml").read_text(encoding="utf-8")
+    injected = android_wf.replace("scons-flags: ${{ inputs.scons-flags }}",
+                                  "scons-flags: ${{ inputs.scons-flags }} arch=arm64")
+    assert not android_no_inline_arch(injected), "注入内联 arch= 后仍判合法"
+    linux_wf = (REAL / "workflows" / "linux-build.yml").read_text(encoding="utf-8")
+    stripped = linux_wf.replace("arch: ${{ matrix.arch.arch }}", "arch: \"\"")
+    assert not arch_wiring_ok("linux", stripped), "改回空 arch 后仍判已接线"
 
 
 @check("真实 build.yml：web 变体经 platforms-json 透传（基线唯一源）")

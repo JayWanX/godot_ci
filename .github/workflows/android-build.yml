@@ -37,6 +37,14 @@ on:
         required: false
         default: '["editor"]'
         type: string
+      arches-json:
+        description: >-
+          架构对象数组（JSON，如 [{"arch":"x86_64","runner":"ubuntu-24.04"}]），矩阵展开用；
+          由 resolve 期 platforms-json 的 arches 字段经 toJSON 下传。runner 留空 =
+          回落 inputs.runs-on；空数组退化单元素空架构（行为同旧版单架构）。
+        required: false
+        default: '[{"arch":"","runner":""}]'
+        type: string
       scons-flags:
         description: 附加 SCons 编译标志。
         required: false
@@ -149,16 +157,18 @@ permissions:
 
 jobs:
   build:
-    name: Android 编译 ${{ matrix.target }}
-    runs-on: ${{ inputs.runs-on }}
+    name: Android 编译 ${{ matrix.target }}${{ matrix.arch.arch != '' && format(' ({0})', matrix.arch.arch) || '' }}
+    runs-on: ${{ matrix.arch.runner != '' && matrix.arch.runner || inputs.runs-on }}
     timeout-minutes: 60
-    # 按档位展开矩阵（同 linux-build.yml）：inputs.target 可多值，每档独立编译。
+    # 按档位 × 架构展开矩阵（同 linux-build.yml）：inputs.target 可多值，每档独立编译。
     strategy:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(inputs.targets-json) }}
+        arch: ${{ fromJSON(inputs.arches-json) }}
     env:
-      CACHE_KEY: android_${{ matrix.target }}_arm64
+      # 引擎 android 平台默认架构 arm64：空 arch 时缓存键仍带 _arm64（与既有行为一致）
+      CACHE_KEY: android_${{ matrix.target }}_${{ matrix.arch.arch != '' && matrix.arch.arch || 'arm64' }} # noqa: fallback
       # secret:<NAME> 钩子能力的值通道：job 级 env 按固定名注入，
       # run_hooks 执行器按清单声明挑出、仅注入该 hook 子进程；不落日志。
       GIT_PAT: ${{ secrets.GIT_PAT }}
@@ -193,7 +203,7 @@ jobs:
         with:
           platform: android
           target: ${{ matrix.target }}
-          arch: ""
+          arch: ${{ matrix.arch.arch }}
           variant: ""
           artifact-build-naming: ${{ inputs.artifact-build-naming }}
           artifact-prefix: ${{ inputs.artifact-prefix }}
@@ -208,10 +218,10 @@ jobs:
         with:
           platform: android
           target: ${{ matrix.target }}
+          arch: ${{ matrix.arch.arch }}
           cache-key: ${{ env.CACHE_KEY }}
           engine-sha: ${{ inputs.engine-sha }}
-          # arch 段是本平台固定的默认架构维度，随 scons-flags 一并下发
-          scons-flags: ${{ inputs.scons-flags }} arch=arm64
+          scons-flags: ${{ inputs.scons-flags }}
           profile: ${{ inputs.profile }}
           build-profile: ${{ inputs.build-profile }}
           custom-modules: ${{ inputs.custom-modules }}
