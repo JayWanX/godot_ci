@@ -151,7 +151,7 @@ env:
 
 jobs:
   build:
-    name: Windows 编译 ${{ matrix.target }}${{ matrix.arch.arch != '' && format(' ({0})', matrix.arch.arch) || '' }}
+    name: Windows 编译 ${{ matrix.target }}${{ matrix.arch.arch != '' && format(' ({0})', matrix.arch.arch) || ' (宿主架构)' }}  # noqa: fallback
     runs-on: ${{ matrix.arch.runner != '' && matrix.arch.runner || inputs.runs-on }}
     timeout-minutes: 120
     # 按档位 × 架构展开矩阵（同 linux-build.yml）：inputs.target 可多值，每档独立编译。

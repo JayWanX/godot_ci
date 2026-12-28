@@ -126,6 +126,38 @@ def build_passes_arch(platform: str, build_text: str) -> bool:
     return needle in build_text
 
 
+
+# 未显式设置 arch 时 job 名显示的有效目标架构标签：
+# linux / windows 跟随宿主架构（不能谎称具体架构），android / ios / visionos 平台默认 arm64。
+JOB_NAME_FALLBACK = {
+    "linux": "宿主架构",
+    "windows": "宿主架构",
+    "android": "arm64",
+    "ios-visionos": "arm64",
+}
+
+
+def job_name_shows_arch(platform: str, wf_text: str) -> bool:
+    """平台 build job 名在 matrix.arch.arch 为空时是否仍显示有效目标架构标签。
+
+    判据：job 名行同时含显式架构分支（matrix.arch.arch != '' && format(' ({0})', ...)）
+    与平台对应的空值标签（\' (<标签>)\'）。旧形态 `|| \'\'` 判为不通过。
+    """
+    label = JOB_NAME_FALLBACK.get(platform)
+    if not label:
+        return False
+    for line in wf_text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("name:"):
+            continue
+        if "matrix.arch.arch" not in stripped:
+            continue
+        if "format(' ({0})', matrix.arch.arch)" not in stripped:
+            return False
+        return f"|| ' ({label})'" in stripped
+    return False
+
+
 # ---------------------------------------------------------------------------
 # 真实资产断言
 # ---------------------------------------------------------------------------
@@ -165,6 +197,28 @@ def t_arch_wiring():
     # 未接入的平台不传 arch（macOS 用 matrix.arch、Web 用 variants）
     for plat in ("macos", "web"):
         assert not build_passes_arch(plat, build_text), f"build.yml 不该给 {plat} 传 arch"
+
+
+@check("真实 job 名：未设 arch 时仍显示有效目标架构（宿主架构 / arm64）")
+def t_job_name_shows_arch():
+    for plat in ("linux", "windows", "android"):
+        wf = (REAL / "workflows" / f"{plat}-build.yml").read_text(encoding="utf-8")
+        assert job_name_shows_arch(plat, wf), f"{plat}-build.yml job 名未显示有效架构"
+    ios_wf = (REAL / "workflows" / "ios-visionos-build.yml").read_text(encoding="utf-8")
+    assert job_name_shows_arch("ios-visionos", ios_wf), "ios-visionos job 名未显示有效架构"
+    # macos / web 用各自的 matrix 维度，不走 arches-json
+    assert "matrix.arch }}" in (REAL / "workflows" / "macos-build.yml").read_text(encoding="utf-8")
+    assert "matrix.variant }}" in (REAL / "workflows" / "web-build.yml").read_text(encoding="utf-8")
+
+
+@check("注入回归：job 名去掉空值架构标签（改回 || ''）被拒")
+def t_injection_job_name():
+    linux_wf = (REAL / "workflows" / "linux-build.yml").read_text(encoding="utf-8")
+    stripped = linux_wf.replace("|| ' (宿主架构)'", "|| ''")
+    assert not job_name_shows_arch("linux", stripped), "改回 || '' 后仍判显示架构（恒真断言）"
+    android_wf = (REAL / "workflows" / "android-build.yml").read_text(encoding="utf-8")
+    wrong = android_wf.replace("|| ' (arm64)'", "|| ' (宿主架构)'")
+    assert not job_name_shows_arch("android", wrong), "android 写成宿主架构后仍判合法"
 
 
 @check("注入回归：android 内联 arch=arm64 / 删掉 arch 透传被拒")
