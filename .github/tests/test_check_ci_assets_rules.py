@@ -318,6 +318,31 @@ RELEASE_CALL_ONLY = (
 )
 
 
+def baseline_with_arch_runners(plat: str, arch_value, runners: dict) -> str:
+    """平台基线样本：arch + arch_runners 双字段。"""
+    plats = {p: {"build_runner": "ubuntu-22.04",
+                 "export_runner": "ubuntu-22.04",
+                 "editor_archive": "linux.x86_64"}
+             for p in ("linux", "windows", "macos", "android", "web", "ios", "visionos")}
+    plats[plat]["arch"] = arch_value
+    plats[plat]["arch_runners"] = runners
+    return json.dumps({"platforms": plats,
+                       "roles": {"resolve": "ubuntu-latest", "upload": "ubuntu-22.04"},
+                       "toolchain": {}, "compat": {"standard_includes": "on"}})
+
+
+def baseline_with_arch(plat: str, arch_value) -> str:
+    """平台基线样本：给指定平台追加 arch 字段。"""
+    plats = {p: {"build_runner": "ubuntu-22.04",
+                 "export_runner": "ubuntu-22.04",
+                 "editor_archive": "linux.x86_64"}
+             for p in ("linux", "windows", "macos", "android", "web", "ios", "visionos")}
+    plats[plat]["arch"] = arch_value
+    return json.dumps({"platforms": plats,
+                       "roles": {"resolve": "ubuntu-latest", "upload": "ubuntu-22.04"},
+                       "toolchain": {"emsdk": "4.0.11", "java": "17", "scons": "4.11.0"}})
+
+
 CASES = [
     # A：outputs 不得直传给 type: number 的 input
     ("A1 number input + outputs 直传 → 报错", False,
@@ -943,6 +968,50 @@ CASES += [
       "windows-build.yml": scons_wf(FROMJSON_MATRIX,
                                     job_if="    if: inputs.target != 'template_debug'\n")},
      "残留 target 门控"),
+    # check_platform_arch_shape：platforms.arch 支持 string|string[] 且元素在枚举内
+    ("基线 platforms.linux.arch 为数组（多架构）→ 不报", True,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "linux", ["x86_64", "arm64"])}, ""),
+    ("基线 platforms.linux.arch 单值字符串 → 不报", True,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "linux", "arm64")}, ""),
+    ("基线 platforms.linux.arch 数组含非法枚举 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "linux", ["x86_64", "bogus"])}, "元素"),
+    ("基线 platforms.linux.arch 数组重复元素 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "linux", ["arm64", "arm64"])}, "重复"),
+    # check_platform_arch_shape → _check_arch_runners：键须为 arch 成员、值须为非空字符串
+    ("基线 linux arch 数组 + arch_runners 键为成员 → 不报", True,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch_runners(
+         "linux", ["arm64", "x86_64"], {"arm64": "ubuntu-24.04-arm"})}, ""),
+    ("基线 linux arch_runners 键不在 arch 内 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch_runners(
+         "linux", ["arm64"], {"x86_64": "ubuntu-24.04"})}, "未声明架构"),
+    ("基线 linux arch_runners 值为空串 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch_runners(
+         "linux", ["arm64"], {"arm64": ""})}, "非空字符串"),
+    ("基线 linux arch_runners 值非字符串 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch_runners(
+         "linux", ["arm64"], {"arm64": 24.04})}, "非空字符串"),
+    ("基线 platforms.linux.arch 非字符串/数组 → 报错", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "linux", 123)}, "须为字符串或字符串数组"),
+    ("基线 platforms.macos.arch 非空 → 报错（macOS 不可配置）", False,
+     {"w.yml": HEAD, "contract/platform-baseline.json": baseline_with_arch(
+         "macos", ["arm64"])}, "不可配置"),
+    ("模板契约 platforms.linux.arch 数组 → 不报", True,
+     {"w.yml": HEAD,
+      "templates/ci-contract.json": (
+          '{"engine":{"source":"o/r","target":["template_release"],"platform":["linux"]},'
+          '"build":{},"export":{},"artifacts":{},"hooks":{},'
+          '"platforms":{"linux":{"arch":["x86_64","arm64"]}}}')}, ""),
+    ("模板契约 platforms.linux.arch 非法枚举 → 报错", False,
+     {"w.yml": HEAD,
+      "templates/ci-contract.json": (
+          '{"engine":{"source":"o/r","target":["template_release"],"platform":["linux"]},'
+          '"build":{},"export":{},"artifacts":{},"hooks":{},'
+          '"platforms":{"linux":{"arch":"bogus"}}}')}, "非法"),
     # check_platform_job_with_keys：平台作业的 with 键集须覆盖被调方 inputs
     ("平台作业漏传 with 键 → 报错", False,
      {"build.yml": PLATFORM_CALLER_MISSING,

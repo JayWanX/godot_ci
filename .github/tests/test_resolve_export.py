@@ -271,6 +271,34 @@ def main() -> int:
             print(proc.stdout, proc.stderr)
         extra.append(ok)
 
+    # 多架构：templates-pattern 架构段通配（单架构给精确名，空走平台默认）
+    with tempfile.TemporaryDirectory() as td:
+        project = make_project(Path(td), DEFAULT_CONTRACT)
+        proc = run({"CI_CONTRACT": str(project / ".github" / "ci-contract.json"),
+                    "PROJECT_ROOT": str(project),
+                    "INPUT_PLATFORM": "linux"})
+        ok = (proc.returncode == 0
+              and "templates-pattern-linux=proj_linux_template_release" in proc.stdout)
+        print(f"{'OK  ' if ok else 'FAIL'} 单架构（空 arches）模板 pattern 精确名")
+        if not ok:
+            print(proc.stdout, proc.stderr)
+        extra.append(ok)
+
+    with tempfile.TemporaryDirectory() as td:
+        multi = DEFAULT_CONTRACT.replace(
+            '"hooks": {', '"platforms": {"linux": {"arch": ["x86_64", "arm64"]}}, "hooks": {')
+        project = make_project(Path(td), multi)
+        proc = run({"CI_CONTRACT": str(project / ".github" / "ci-contract.json"),
+                    "PROJECT_ROOT": str(project),
+                    "INPUT_PLATFORM": "linux"})
+        ok = (proc.returncode == 0
+              and "templates-pattern-linux=proj_linux_template_release_*" in proc.stdout
+              and '"arches":[{"arch":"x86_64","runner":""},{"arch":"arm64","runner":""}]' in proc.stdout)
+        print(f"{'OK  ' if ok else 'FAIL'} 多架构模板 pattern 架构段通配")
+        if not ok:
+            print(proc.stdout, proc.stderr)
+        extra.append(ok)
+
     passed = sum(1 for r in results if r) + (1 if detail_ok else 0) + sum(1 for r in extra if r)
     total = len(results) + 1 + len(extra)
     print(f"\n{passed}/{total} 通过")

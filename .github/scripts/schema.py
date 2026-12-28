@@ -2,9 +2,9 @@
 """零依赖 JSON Schema 子集校验器（runner 只保证 Python 标准库）。
 
 支持关键词：type / properties / required / additionalProperties / items /
-enum / const / default / pattern / minLength / minItems / minimum / maximum / $ref。
-$ref 只解析文档内 "#/definitions/..." 指针；不支持 oneOf / anyOf / allOf
-—— 本工作区的契约刻意不用这些构造。
+enum / const / default / pattern / minLength / minItems / minimum / maximum / $ref /
+oneOf。$ref 只解析文档内 "#/definitions/..." 指针；不支持 anyOf / allOf
+—— 需要「几种合法形态之一」时用 oneOf（要求恰有一支通过）。
 
 - ``validate``      逐字段校验，收集全部错误（不是遇错即停），返回错误串列表。
 - ``apply_defaults`` 按 schema 的 ``default`` 递归补齐缺省字段（先补再校验）。
@@ -89,6 +89,25 @@ def validate(instance, schema, path="$"):
         errors.append(f"{path}: 必须等于 {schema['const']!r}")
     if "enum" in schema and not any(_same_value(instance, v) for v in schema["enum"]):
         errors.append(f"{path}: 取值 {instance!r} 不在枚举 {schema['enum']!r}")
+    if "oneOf" in schema:
+        branches = schema["oneOf"]
+        if not isinstance(branches, list) or not branches:
+            raise ValueError(f"schema 的 oneOf 必须是非空数组（{path}）")
+        matched = 0
+        branch_errors = []
+        for branch in branches:
+            errs = validate(instance, branch, path)
+            if errs:
+                branch_errors.append(errs)
+            else:
+                matched += 1
+        if matched == 0:
+            detail = "；".join(f"分支{i + 1}: {'; '.join(e)}"
+                              for i, e in enumerate(branch_errors))
+            errors.append(f"{path}: 取值 {instance!r} 不满足 oneOf 任一分支（{detail}）")
+        elif matched > 1:
+            errors.append(f"{path}: 取值 {instance!r} 同时匹配 oneOf 的 {matched} 个分支"
+                          f"（分支必须互斥）")
 
     if isinstance(instance, dict):
         for key in schema.get("required", []):

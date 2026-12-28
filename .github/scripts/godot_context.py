@@ -41,6 +41,14 @@ DEFAULT_ENGINE_REPO = "godotengine/godot"
 
 PLATFORMS = ("linux", "windows", "macos", "android", "ios", "visionos", "web")
 
+# 契约 platforms.<平台>.arch 的合法取值（留空 = 不追加 arch=，走引擎平台默认）。
+# 与引擎 SConstruct 的 arch EnumVariable 对齐；wasm32 由 web variants 固定，不在此列。
+# arch 可写单值或数组：数组 = 按架构矩阵展开（归一化为 arches 列表，见 resolve_platforms）。
+SUPPORTED_ARCHES = ("x86_32", "x86_64", "arm32", "arm64", "rv64", "ppc64", "loongarch64")
+
+# 已接入 arch 透传的平台（macOS 用 matrix.arch 全架构并行，Web 由 variants 固定 wasm32）。
+ARCH_CONFIGURABLE_PLATFORMS = ("linux", "windows", "android", "ios", "visionos")
+
 # 平台 → 允许构建的 target 集合（CI 固有能力面，与各平台 workflow 的 target 门控一致，
 # 一致性由 check_ci_assets.py 校验）。
 #
@@ -540,10 +548,48 @@ def resolve_platforms(contract, baseline):
             fail(f"平台基线 platforms 缺平台 '{plat}'")
         fields = dict(base[plat])
         for key, value in (overrides.get(plat) or {}).items():
-            if key not in fields and key != "variants":
+            if key not in fields and key not in ("variants", "arch", "arch_runners"):
                 fail(f"契约 platforms.{plat} 含未知字段 '{key}'；"
-                     f"可用字段 {sorted(set(fields) | {'variants'})}")
+                     f"可用字段 {sorted(set(fields) | {'variants', 'arch', 'arch_runners'})}")
             fields[key] = value
+        raw_arch = fields.get("arch", "")
+        if isinstance(raw_arch, str):
+            arches = [raw_arch] if raw_arch != "" else []
+        elif isinstance(raw_arch, list):
+            arches = list(raw_arch)
+        else:
+            fail(f"契约 platforms.{plat}.arch 须为字符串或字符串数组，"
+                 f"实际 {type(raw_arch).__name__}（留空 = 走引擎平台默认）")
+        arch_runners = fields.get("arch_runners") or {}
+        if not isinstance(arch_runners, dict):
+            fail(f"契约 platforms.{plat}.arch_runners 须为对象（架构 → runner 标签）")
+        seen = []
+        normalized = []
+        for value in arches:
+            if not isinstance(value, str) or value not in SUPPORTED_ARCHES:
+                fail(f"契约 platforms.{plat}.arch 取值 '{value}' 非法；"
+                     f"可用 {list(SUPPORTED_ARCHES)}（留空 = 走引擎平台默认）")
+            if value in seen:
+                fail(f"契约 platforms.{plat}.arch 含重复架构 '{value}'；"
+                     f"重复项会展开出同名 job 与产物，请去重")
+            seen.append(value)
+            runner = arch_runners.get(value, "")
+            if not isinstance(runner, str):
+                fail(f"契约 platforms.{plat}.arch_runners.{value} 须为字符串 runner 标签，"
+                     f"实际 {type(runner).__name__}")
+            normalized.append({"arch": value, "runner": runner})
+        for key in arch_runners:
+            if key not in seen:
+                fail(f"契约 platforms.{plat}.arch_runners 含未声明架构 '{key}'；"
+                     f"键必须是 platforms.{plat}.arch 的成员之一")
+        if normalized and plat not in ARCH_CONFIGURABLE_PLATFORMS:
+            fail(f"平台 '{plat}' 不支持配置 platforms.{plat}.arch"
+                 f"（macOS 用 matrix.arch 全架构并行，Web 由 variants 固定 wasm32）")
+        # arches 为 {arch, runner} 对象列表：runner 留空 = 回落平台 build_runner。
+        fields["arches"] = normalized
+        # 兼容旧消费方的单值字段：单架构时等于该架构，未配置/多架构时为空串。
+        # 多架构消费方（构建/导出矩阵）必须读 arches，不能用这个字段。
+        fields["arch"] = seen[0] if len(seen) == 1 else ""
         merged[plat] = fields
     unknown = sorted(set(overrides) - set(PLATFORMS))
     if unknown:
@@ -639,9 +685,18 @@ def resolve_outputs(contract, baseline, chain):
         "toolchain-json": json.dumps(toolchain, ensure_ascii=False, separators=(",", ":")),
         "runner-json": json.dumps(runner_map, ensure_ascii=False, separators=(",", ":")),
         # 平台配置（已合并契约覆写）：平台 → {build_runner, export_runner,
-        # editor_archive, variants}。构建/导出/预取三处消费同一份，避免多段各自取值。
+        # editor_archive, variants, arch, arches}。构建/导出/预取三处消费同一份，避免多段各自取值。
+        # arches 恒存在（{arch, runner} 对象列表；未配置为空列表），消费侧据此判空，不再二次兜底；
+        # runner 留空 = 回落平台 build_runner。arch 为兼容字段：单架构时等于该架构，未配置/多架构时为空串。
         "platforms-json": json.dumps(platforms_cfg, ensure_ascii=False,
                                      separators=(",", ":")),
+        # 平台 build workflow 的矩阵源：每平台一份 arches-json（{arch, runner} 对象数组；
+        # 空列表退化为单元素空架构，行为同旧版单架构）。resolve 期定形，build.yml 原样
+        # 下传为平台 workflow 的 arches-json input——GitHub Actions 表达式无 length()，
+        # 空态判定不在表达式里做。
+        **{f"arches-json-{plat}": json.dumps(
+            platforms_cfg[plat].get("arches") or [{"arch": "", "runner": ""}],
+            ensure_ascii=False, separators=(",", ":")) for plat in platforms_cfg},
         # 预取 job 的 matrix-include 形态：[{key, platform}]，按**档案后缀去重**——
         # 交叉导出时多个平台共用同一档案（如全部用 linux.x86_64），重复列会重复下载。
         # key 取首个使用该档案的平台名，仅用于 artifact 命名与日志。

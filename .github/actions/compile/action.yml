@@ -7,6 +7,10 @@ inputs:
     default: editor
     type: choice
     options: [editor, template_debug, template_release]
+  arch:
+    description: 编译目标架构（契约 platforms.<平台>.arch；留空 = 不追加 arch=，走引擎平台默认）。
+    default: ""
+    type: string
   platform:
     description: 目标平台（契约平台名；linux 由本 action 映射为 SCons 的 linuxbsd）。
     required: true
@@ -44,6 +48,7 @@ runs:
       env:
         INPUT_PLATFORM: ${{ inputs.platform }}
         INPUT_TARGET: ${{ inputs.target }}
+        INPUT_ARCH: ${{ inputs.arch }}
         INPUT_SCONS_FLAGS: ${{ inputs.scons-flags }}
         INPUT_SCONS_CACHE: ${{ inputs.scons-cache }}
         INPUT_BUILD_PROFILE_PATH: ${{ inputs.build-profile-path }}
@@ -54,6 +59,7 @@ runs:
       run: |
         python "$GITHUB_ACTION_PATH/scripts/scons_build.py" \
           --platform "$INPUT_PLATFORM" --target "$INPUT_TARGET" \
+          --arch "$INPUT_ARCH" \
           --scons-flags "$INPUT_SCONS_FLAGS" --scons-cache "$INPUT_SCONS_CACHE" \
           --build-profile-path "$INPUT_BUILD_PROFILE_PATH" \
           --profile-path "$INPUT_SCONS_PROFILE_PATH" \

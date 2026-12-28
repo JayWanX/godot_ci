@@ -52,6 +52,9 @@ def t_artifact_name():
     assert artifact_name.render(naming, "repo", "android", "template_release") == "repo_android_template_release_arm64"
     # 显式 arch 覆盖默认
     assert artifact_name.render(naming, "repo", "android", "template_release", arch="x86_64") == "repo_android_template_release_x86_64"
+    # 非 android 平台显式 arch 追加末段；留空仍不追加（行为不变）
+    assert artifact_name.render(naming, "repo", "linux", "editor", arch="arm64") == "repo_linux_editor_arm64"
+    assert artifact_name.render(naming, "repo", "linux", "editor") == "repo_linux_editor"
     # 变体追加
     assert artifact_name.render(naming, "repo", "web", "template_release", variant="threads") == "repo_web_template_release_threads"
     # 模板含 {arch} 时以模板为准（取平台默认架构），不再追加后缀
@@ -69,6 +72,22 @@ def t_artifact_name():
     # 只有一个变体时也按精确名
     assert artifact_name.pattern(naming, "repo", "web", "template_release",
                                  variants=["threads"]) == "repo_web_template_release_threads"
+    # 多架构：架构段通配；单架构给精确名；空列表走平台默认（android=arm64）
+    assert artifact_name.pattern(naming, "repo", "linux", "template_release",
+                                 arches=["x86_64", "arm64"]) == "repo_linux_template_release_*"
+    assert artifact_name.pattern(naming, "repo", "linux", "template_release",
+                                 arches=["arm64"]) == "repo_linux_template_release_arm64"
+    assert artifact_name.pattern(naming, "repo", "linux", "template_release",
+                                 arches=[]) == "repo_linux_template_release"
+    assert artifact_name.pattern(naming, "repo", "android", "template_release",
+                                 arches=[]) == "repo_android_template_release_arm64"
+    # 模板自带 {arch}：多架构替换为 '*'（模板位置内通配）
+    assert artifact_name.pattern(naming2, "repo", "linux", "template_release",
+                                 arches=["x86_64", "arm64"]) == "repo_linux_template_release_*"
+    # 架构 × 变体两维都多时，两段都通配
+    assert artifact_name.pattern(naming, "repo", "web", "template_release",
+                                 arches=["x86_64", "arm64"],
+                                 variants=["threads", "nothreads"]) == "repo_web_template_release_*_*"
     # 未知占位符拒绝（含拒绝理由：可用占位符清单）
     expect_fail(lambda: artifact_name.render("{prefix}_{nope}", "repo", "linux",
                                              "template_release"),

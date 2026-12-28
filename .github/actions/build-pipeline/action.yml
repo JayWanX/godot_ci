@@ -11,6 +11,10 @@ inputs:
   target:
     description: 构建目标（editor, template_debug, template_release）。
     required: true
+  arch:
+    description: 编译目标架构（契约 platforms.<平台>.arch；留空 = 不追加 arch=，走引擎平台默认）。
+    required: false
+    default: ""
   cache-key:
     description: 缓存键前缀（平台_target[_arch]），不含仓库名以便同配置跨项目复用。
     required: true
@@ -175,7 +179,8 @@ runs:
         # 用户可控输入经 env 注入：不把 inputs.* 内联进命令行
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_PLATFORM: ${{ inputs.platform }}
-      run: python "$GITHUB_ACTION_PATH/../../scripts/godot_context.py" --resolve --chain build --target "$INPUT_TARGET" --platform "$INPUT_PLATFORM" --out context.json
+        INPUT_ARCH: ${{ inputs.arch }}
+      run: python "$GITHUB_ACTION_PATH/../../scripts/godot_context.py" --resolve --chain build --target "$INPUT_TARGET" --platform "$INPUT_PLATFORM" --arch "$INPUT_ARCH" --out context.json
 
     - name: 扩展 inject-config:after
       if: inputs.hooks-bundle != ''
@@ -390,6 +395,7 @@ runs:
         scons-flags: ${{ steps.normalize-hooks-result.outputs.merged-flags || inputs.scons-flags }}
         platform: ${{ inputs.platform }}
         target: ${{ inputs.target }}
+        arch: ${{ inputs.arch }}
         build-profile-path: ${{ steps.inject-config.outputs.build-profile-path }}
         scons-profile-path: ${{ steps.inject-config.outputs.scons-profile-path }}
         custom-modules-dir: ${{ steps.inject-config.outputs.custom-modules-dir }}

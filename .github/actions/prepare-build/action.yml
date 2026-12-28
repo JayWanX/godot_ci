@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ""
   arch:
-    description: 架构维度（macOS matrix.arch）；非空时产物名追加 _<arch>，避免同 run 重名。
+    description: 架构维度（macOS matrix.arch / 平台契约 platforms.<平台>.arch）；非空时产物名追加 _<arch>，避免同 run 重名。
     required: false
     default: ""
   variant:

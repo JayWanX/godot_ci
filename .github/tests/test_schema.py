@@ -5,6 +5,7 @@
 - type 判定：integer 不含 bool、null 单列、多类型并集
 - 未知 type 直接报错（不静默放行：笔误会让整条校验消失）
 - const / enum 按 JSON 语义比较（`true` 不等于 `1`）
+- oneOf：恰有一支通过；无匹配 / 多匹配都报错
 - 错误一次收齐（不是遇错即停）
 - apply_defaults 深拷贝（改实例不污染 schema）
 - $ref 展开：~0/~1 转义、环引用报错
@@ -93,6 +94,40 @@ def t_collects_all_errors():
     assert len(errors) == 3, errors
     joined = " ".join(errors)
     assert "'a'" in joined and "minimum" in joined and "extra" in joined, errors
+
+
+@check("oneOf：恰有一支通过，无匹配与多匹配都报错")
+def t_oneof():
+    # 字符串或字符串数组（platforms.arch 的联合类型形态）
+    schema = {"oneOf": [
+        {"type": "string", "enum": ["", "x86_64", "arm64"]},
+        {"type": "array", "items": {"type": "string", "enum": ["x86_64", "arm64"]}},
+    ]}
+    assert validate("arm64", schema) == []
+    assert validate("", schema) == []
+    assert validate(["x86_64", "arm64"], schema) == []
+    assert validate([], schema) == []
+    # 都不匹配：报错且点名 oneOf
+    for bad in ("wasm32", ["wasm32"], 7, {"a": 1}):
+        errs = validate(bad, schema)
+        assert errs, f"{bad!r} 被 oneOf 放行"
+        assert "oneOf" in " ".join(errs), errs
+    # 元素 enum 违规：数组分支报错
+    errs = validate(["arm64", "wasm32"], schema)
+    assert errs and "枚举" in " ".join(errs), errs
+    # 多分支同时匹配：报错（分支须互斥）
+    overlap = {"oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "string", "pattern": "^a"},
+    ]}
+    errs = validate("abc", overlap)
+    assert errs and "同时匹配" in " ".join(errs), errs
+    # 不进入 oneOf 分支补默认值（default 只认外层注解）
+    inst = apply_defaults({}, {"oneOf": [
+        {"type": "object", "properties": {"a": {"type": "string", "default": "x"}}},
+        {"type": "string"},
+    ]})
+    assert inst == {}, inst
 
 
 @check("apply_defaults 深拷贝：改实例不污染 schema")

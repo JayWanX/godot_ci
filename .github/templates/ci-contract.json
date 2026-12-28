@@ -72,12 +72,21 @@
 
   // platforms：按平台覆写基线 platforms 段的字段（逐平台逐字段合并，未写字段沿用基线）。
   // 可写字段：build_runner（构建作业 runner）/ export_runner（导出作业 runner）/
-  // editor_archive（导出用编辑器档案后缀）/ variants（构建变体）。
+  // editor_archive（导出用编辑器档案后缀）/ variants（构建变体）/
+  // arch（编译目标架构：留空 = 不追加 arch=，走引擎平台默认；可写 supported_arches 之一的
+  //   单个字符串，或字符串数组 = 按架构矩阵展开，每架构一个编译 job，缓存键与产物名各带
+  //   架构后缀互不覆盖）。
+  // arch_runners（按架构指定构建 runner：键须为 arch 成员，值未声明的架构回落 build_runner；
+  //   各架构原生环境不同时必填——引擎 linuxbsd 交叉编译只支持 x86 宿主，ARM64 runner 上
+  //   arch=x86_64 会产出实为 ARM64 的坏产物）。
+  // arch 在 linux / windows / android / ios / visionos 生效（macOS 用 matrix.arch 全架构并行，Web 由 variants 固定 wasm32）。
   // 覆写 runner = 覆写产物最低运行环境（glibc / SDK 组合），项目自担。
   // 典型用法：需要代码签名时把 export_runner 与 editor_archive 改成原生。
   // 示例：
   // "platforms": {
-  //   "macos": { "export_runner": "macos-26", "editor_archive": "macos.universal" }
+  //   "macos": { "export_runner": "macos-26", "editor_archive": "macos.universal" },
+  //   "linux": { "arch": ["arm64", "x86_64"],
+  //              "arch_runners": { "arm64": "ubuntu-24.04-arm", "x86_64": "ubuntu-24.04" } }
   // },
   "platforms": {},
 

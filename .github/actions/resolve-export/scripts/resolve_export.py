@@ -290,11 +290,16 @@ def main():
     platforms_cfg = json.loads(out["platforms-json"])
     patterns = {}
     for plat in platforms:
+        cfg = platforms_cfg.get(plat) or {}
+        # arches 归一化为 {arch, runner} 对象列表；产物名模式只关心架构维度。
+        arches = [a.get("arch", "") if isinstance(a, dict) else a
+                  for a in cfg.get("arches") or []]
         variants = [v.get("variant", "") for v in
-                    (platforms_cfg.get(plat) or {}).get("variants") or []
+                    cfg.get("variants") or []
                     if isinstance(v, dict)]
         patterns[plat] = artifact_name.pattern(build_naming, prefix, plat,
-                                               "template_release", variants=variants)
+                                               "template_release", arches=arches,
+                                               variants=variants)
 
     # ---- 模板来源探测：快照优先，缺则回退现编 ----
     # **快照是可选的加速路径，不是发布的前置条件**：一次运行的快照可能还没产出模板档

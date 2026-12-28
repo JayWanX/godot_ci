@@ -8,8 +8,10 @@ inputs:
     description: 要使用的 Python 版本。
     default: 3.x
   python-architecture:
-    description: Python 架构。
-    default: x64
+    description: >-
+      Python 架构（x86 / x64 / arm64）；留空跟随宿主架构（setup-python 取
+      os.arch()）。写死 x64 会让 arm64 runner（如 ubuntu-24.04-arm）装错架构。
+    default: ""
   scons-version:
     description: 要使用的 SCons 版本（平台基线 toolchain.scons，由 build-pipeline 传入）。
     required: true

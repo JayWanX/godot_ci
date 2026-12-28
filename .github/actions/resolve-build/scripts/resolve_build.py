@@ -189,13 +189,20 @@ def main():
     # 不让各平台 job 渲染产物名时才发现。逐 (平台, 档位) 组合各渲一次——
     # 多档位下产物名必须彼此不同，同平台两档渲出同名的配置是错的。
     rendered: dict[str, str] = {}
+    platforms_cfg = json.loads(out["platforms-json"])
     for p in platforms:
-        for t in targets:
-            name = artifact_name.render(out["artifact-build-naming"], out["artifact-prefix"], p, t)
-            if name in rendered:
-                fail(f"产物名 {name} 被 {rendered[name]} 与 {p}/{t} 共用——"
-                     f"两档产物同名会互相覆盖，检查 artifacts.build_naming 是否漏了 {{target}}")
-            rendered[name] = f"{p}/{t}"
+        # 多架构矩阵：每个架构各出一份产物，逐一参与同名检测（否则数组形态漏检冲突）
+        entries = (platforms_cfg.get(p) or {}).get("arches") or [{"arch": ""}]
+        for entry in entries:
+            arch = entry.get("arch", "") if isinstance(entry, dict) else entry
+            for t in targets:
+                name = artifact_name.render(out["artifact-build-naming"], out["artifact-prefix"],
+                                            p, t, arch=arch)
+                label = f"{p}/{t}" + (f"@{arch}" if arch else "")
+                if name in rendered:
+                    fail(f"产物名 {name} 被 {rendered[name]} 与 {label} 共用——"
+                         f"两档产物同名会互相覆盖，检查 artifacts.build_naming 是否漏了 {{target}}")
+                rendered[name] = label
 
     # ---- profile / build-profile：来源声明（契约 build.paths 或 workflow_call 入参覆盖）----
     project_root = Path(os.environ.get("PROJECT_ROOT", "."))
@@ -270,6 +277,14 @@ def main():
         ("toolchain-json", out["toolchain-json"]),
         ("runner-json", out["runner-json"]),
         ("platforms-json", out["platforms-json"]),
+        # 平台矩阵源：每平台 arches-json（{arch, runner} 对象数组，空态已退化
+        # 单元素空架构）。白名单制——resolve_outputs 新增键必须在此显式登记，
+        # 否则 build.yml 引用空串，fromJSON 期炸、平台 job 不创建。
+        ("arches-json-linux", out["arches-json-linux"]),
+        ("arches-json-windows", out["arches-json-windows"]),
+        ("arches-json-android", out["arches-json-android"]),
+        ("arches-json-ios", out["arches-json-ios"]),
+        ("arches-json-visionos", out["arches-json-visionos"]),
         ("artifact-prefix", out["artifact-prefix"]),
         ("artifact-build-naming", out["artifact-build-naming"]),
         ("ci-repository", ci_repo),

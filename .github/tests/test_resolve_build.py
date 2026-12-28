@@ -379,6 +379,52 @@ def t_single_target_ok():
         assert 'targets-json=["template_debug"]' in out, out
 
 
+def _multi_arch_contract(naming: str = "{prefix}_{platform}_{target}") -> str:
+    """engine.platform 只留 linux，并在顶层 platforms 覆写 arch 数组。"""
+    text = CONTRACT.replace('"platform": ["windows", "linux"]', '"platform": ["linux"]')
+    text = text.replace('"build_naming": "{prefix}_{platform}_{target}"',
+                        f'"build_naming": "{naming}"')
+    return text.replace('"hooks": {', '"platforms": {"linux": {"arch": ["x86_64", "arm64"]}}, "hooks": {')
+
+
+@check("多架构：resolve 期按 arch 逐个渲染产物名，platforms-json 带 arches")
+def t_multi_arch_ok():
+    with tempfile.TemporaryDirectory() as td:
+        contract = make_project(Path(td) / "proj",
+                                _multi_arch_contract("{prefix}_{platform}_{target}_{arch}"))
+        proc, out = run({"CI_CONTRACT": str(contract / ".github" / "ci-contract.json"),
+                         "INPUT_TARGET": "template_release", "INPUT_PLATFORM": "linux"}, td)
+        assert proc.returncode == 0, proc.stderr
+        assert '"arches":[{"arch":"x86_64","runner":""},{"arch":"arm64","runner":""}]' in out, out
+        assert '"arch":""' in out, out
+        # 白名单回归点：arches-json-* 必须随输出下发，否则 build.yml 引用空串、
+        # 平台 workflow fromJSON 期炸、编译 job 不创建（run 10 实况）。
+        assert ('arches-json-linux=[{"arch":"x86_64","runner":""},'
+                '{"arch":"arm64","runner":""}]') in out, out
+
+
+@check("多架构：build_naming 不含 {arch} 时各架构仍渲出不同产物名（放行）")
+def t_multi_arch_suffix():
+    with tempfile.TemporaryDirectory() as td:
+        contract = make_project(Path(td) / "proj", _multi_arch_contract())
+        proc, out = run({"CI_CONTRACT": str(contract / ".github" / "ci-contract.json"),
+                         "INPUT_TARGET": "template_release", "INPUT_PLATFORM": "linux"}, td)
+        assert proc.returncode == 0, proc.stderr
+        assert '"arches":[{"arch":"x86_64","runner":""},{"arch":"arm64","runner":""}]' in out, out
+
+
+@check("多架构：单架构时兼容字段 arch 等于该架构")
+def t_single_arch_compat():
+    with tempfile.TemporaryDirectory() as td:
+        contract = make_project(Path(td) / "proj", CONTRACT.replace(
+            '"platform": ["windows", "linux"]', '"platform": ["linux"]')
+            .replace('"hooks": {', '"platforms": {"linux": {"arch": ["arm64"]}}, "hooks": {'))
+        proc, out = run({"CI_CONTRACT": str(contract / ".github" / "ci-contract.json"),
+                         "INPUT_TARGET": "template_release", "INPUT_PLATFORM": "linux"}, td)
+        assert proc.returncode == 0, proc.stderr
+        assert '"arches":[{"arch":"arm64","runner":""}]' in out and '"arch":"arm64"' in out, out
+
+
 # 导出链下传 remote:<repo>@<ref> 的解析链路
 @check("导出链下传的 remote:<repo>@<ref> 能被来源语法正确解析")
 def t_remote_project_wiring():

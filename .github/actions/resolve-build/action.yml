@@ -86,6 +86,24 @@ outputs:
   targets-json:
     description: 构建目标列表（JSON 数组），供 `fromJSON` 展开 matrix。
     value: ${{ steps.resolve.outputs.targets-json }}
+  # 平台矩阵源：每平台 arches-json（{arch, runner} 对象数组）。composite action 只暴露
+  # 此处声明的输出——漏声明则 steps.resolve.outputs.arches-json-* 恒空，下游 build.yml
+  # 矩阵 fromJSON('') 期炸、reusable workflow job 凭空消失（run 10-12 实况）。
+  arches-json-linux:
+    description: Linux 平台架构对象数组（JSON）。
+    value: ${{ steps.resolve.outputs.arches-json-linux }}
+  arches-json-windows:
+    description: Windows 平台架构对象数组（JSON）。
+    value: ${{ steps.resolve.outputs.arches-json-windows }}
+  arches-json-android:
+    description: Android 平台架构对象数组（JSON）。
+    value: ${{ steps.resolve.outputs.arches-json-android }}
+  arches-json-ios:
+    description: iOS 平台架构对象数组（JSON）。
+    value: ${{ steps.resolve.outputs.arches-json-ios }}
+  arches-json-visionos:
+    description: visionOS 平台架构对象数组（JSON）。
+    value: ${{ steps.resolve.outputs.arches-json-visionos }}
   profile:
     description: SCons profile 来源。
     value: ${{ steps.resolve.outputs.profile }}

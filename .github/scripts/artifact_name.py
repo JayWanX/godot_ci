@@ -100,22 +100,32 @@ def render(naming: str, prefix: str, platform: str, target: str,
 
 
 def pattern(naming: str, prefix: str, platform: str, target: str,
-            arch: str = "", variants=None) -> str:
+            arch: str = "", variants=None, arches=None) -> str:
     """下载 pattern。
 
     变体集合来自平台基线 `platform_variants.<platform>`：
     - 有多个变体（len >= 2，如 web 的 threads / nothreads）→ 变体维度用 '*' 通配。
     - 单一产物（其余平台）→ 直接给精确产物名。
+    架构维度（arches，归一化列表）同理：len >= 2 → 架构段用 '*' 通配；
+    恰好 1 个 → 精确该架构；空列表 → 走平台默认（同单值 arch 渲染）。
+    arches 为 None 时沿用旧的单值 arch 参数（兼容旧调用方）。
 
     变体集合为空时按单产物处理：glob 的 `*` 虽可匹配空串，但前面的字面 `_`
     仍要求产物名带那个下划线，单产物平台会一个都匹配不上。
     """
+    if arches is not None:
+        arch_list = [a for a in arches if a]
+        if len(arch_list) >= 2:
+            arch = "*"
+        else:
+            arch = arch_list[0] if arch_list else ""
     variants = list(variants or [])
     if len(variants) >= 2:
         return render(naming, prefix, platform, target, arch=arch, variant="*",
                       _allow_glob=True)
     variant = variants[0] if variants else ""
-    return render(naming, prefix, platform, target, arch=arch, variant=variant)
+    return render(naming, prefix, platform, target, arch=arch, variant=variant,
+                  _allow_glob=(len(variants) >= 2 or arch == "*"))
 
 
 def render_export(export_naming: str, prefix: str, platform: str,

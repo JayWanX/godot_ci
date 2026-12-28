@@ -38,7 +38,7 @@
     },
     "arch": {
       "type": "string",
-      "description": "架构；平台有默认架构时填充"
+      "description": "编译目标架构（单次构建的 platforms.<平台>.arch / 其矩阵展开项 matrix.arch / macOS matrix.arch）；留空走引擎平台默认"
     },
     "engine": {
       "type": "object",

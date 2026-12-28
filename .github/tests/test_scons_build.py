@@ -65,6 +65,24 @@ def t_scons_flags_split():
     assert a.index("d3d12=no") < a.index("x=1"), a
 
 
+@check("平台 arch：非空追加 arch=，位于 driver flags 之后、用户 scons-flags 之前")
+def t_arch_flag():
+    # 空 arch：命令行不出现 arch=（走引擎平台默认，android 仍是 arm64）
+    a = build_args("android", "template_release", "", "c", "", "", "")
+    assert "arch=" not in " ".join(a), a
+    # 非空：追加 arch=<值>
+    b = build_args("linux", "editor", "", "c", "", "", "", arch="arm64")
+    assert "arch=arm64" in b, b
+    # 装配顺序：driver flags 之后、用户显式 scons_flags 之前（用户可覆盖）
+    c = build_args("linux", "editor", "x=1", "c", "", "", "", arch="arm64")
+    assert c.index("d3d12=no") < c.index("arch=arm64") < c.index("x=1"), c
+    # 用户显式写 arch= 仍可压过平台值（SCons 取后者）
+    d = build_args("linux", "editor", "arch=x86_64", "c", "", "", "", arch="arm64")
+    assert d.index("arch=arm64") < d.index("arch=x86_64"), d
+    # 固定尾部仍在最后
+    assert keys(c)[-2:] == ["cache_path", "redirect_build_objects"], c
+
+
 @check("条件参数：空路径不传，尾部固定 cache_path + redirect_build_objects")
 def t_conditional_and_tail():
     a = build_args("linux", "editor", "", "mycache", "", "", "")
@@ -139,6 +157,22 @@ def t_dry_run():
         payload = json.loads(proc.stdout.strip().splitlines()[-1])
         assert payload[0] == "platform=linuxbsd", payload
         assert payload[-2:] == ["cache_path=c", "redirect_build_objects=no"], payload
+
+
+@check("CLI --arch：dry-run 下装配 arch=，未传时不出现")
+def t_cli_arch():
+    with tempfile.TemporaryDirectory() as td:
+        for extra, expect_token in ((["--arch", "arm64"], "arch=arm64"), ([], None)):
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--platform", "linux", "--target", "editor",
+                 "--scons-cache", "c", "--dry-run", *extra],
+                capture_output=True, text=True, encoding="utf-8", cwd=td, check=True,
+                env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+            payload = json.loads(proc.stdout.strip().splitlines()[-1])
+            if expect_token:
+                assert expect_token in payload, payload
+            else:
+                assert "arch=" not in " ".join(payload), payload
 
 
 @check("CLI 旗标：--profile-path / --modules-dir 装配为 profile= / custom_modules=")

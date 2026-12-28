@@ -340,6 +340,134 @@ def _ctx(contract, baseline, **kw):
                                        kw.pop("arch", ""))
 
 
+@check("platforms.<平台>.arch：单值/数组归一化为 arches、枚举与重复校验、未支持平台 fail-fast")
+def t_platform_arch():
+    baseline = _baseline()
+    # 基线不含 arch → resolve 后每平台恒有 arches（空列表）与兼容字段 arch（空串）
+    plats = godot_context.resolve_platforms(_contract(), baseline)
+    for plat in godot_context.PLATFORMS:
+        assert "arch" in plats[plat], (plat, plats[plat])
+        assert plats[plat]["arch"] == "", (plat, plats[plat])
+        assert plats[plat]["arches"] == [], (plat, plats[plat])
+    # 契约覆写非空 arch：原样透传，且不动其余字段
+    contract = _contract(platforms={"linux": {"arch": "arm64"}})
+    plats2 = godot_context.resolve_platforms(contract, baseline)
+    assert plats2["linux"]["arch"] == "arm64", plats2["linux"]
+    assert plats2["linux"]["arches"] == [{"arch": "arm64", "runner": ""}], plats2["linux"]
+    assert plats2["linux"]["build_runner"] == "ubuntu-22.04", plats2["linux"]
+    assert plats2["windows"]["arch"] == "", plats2["windows"]
+    assert plats2["windows"]["arches"] == [], plats2["windows"]
+    # 数组 = 矩阵展开：arches 原序保留；兼容字段 arch 只在单架构时取值
+    multi = godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["x86_64", "arm64"]}}), baseline)
+    assert multi["linux"]["arches"] == [{"arch": "x86_64", "runner": ""}, {"arch": "arm64", "runner": ""}], multi["linux"]
+    assert multi["linux"]["arch"] == "", multi["linux"]
+    assert godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64"]}}), baseline)["linux"]["arch"] == "arm64"
+    # 空串 / 空数组都退化为空列表（走引擎平台默认）
+    for empty in ("", []):
+        plats_empty = godot_context.resolve_platforms(
+            _contract(platforms={"linux": {"arch": empty}}), baseline)
+        assert plats_empty["linux"]["arches"] == [], (empty, plats_empty["linux"])
+        assert plats_empty["linux"]["arch"] == "", (empty, plats_empty["linux"])
+    # 全部枚举值放行
+    for value in godot_context.SUPPORTED_ARCHES:
+        plats3 = godot_context.resolve_platforms(
+            _contract(platforms={"android": {"arch": value}}), baseline)
+        assert plats3["android"]["arch"] == value, (value, plats3["android"])
+        assert plats3["android"]["arches"] == [{"arch": value, "runner": ""}], (value, plats3["android"])
+        plats4 = godot_context.resolve_platforms(
+            _contract(platforms={"android": {"arch": [value]}}), baseline)
+        assert plats4["android"]["arches"] == [{"arch": value, "runner": ""}], (value, plats4["android"])
+    # arch_runners：键须为 arch 成员、值进 arches 条目；未声明架构 runner 留空回落
+    runned = godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64", "x86_64"],
+                                        "arch_runners": {"arm64": "ubuntu-24.04-arm"}}}),
+        baseline)
+    assert runned["linux"]["arches"] == [
+        {"arch": "arm64", "runner": "ubuntu-24.04-arm"},
+        {"arch": "x86_64", "runner": ""}], runned["linux"]
+    single_runned = godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": "arm64",
+                                        "arch_runners": {"arm64": "ubuntu-24.04-arm"}}}),
+        baseline)
+    assert single_runned["linux"]["arches"] == [
+        {"arch": "arm64", "runner": "ubuntu-24.04-arm"}], single_runned["linux"]
+    expect_fail(lambda: godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64"],
+                                        "arch_runners": {"x86_64": "ubuntu-24.04"}}}),
+        baseline), "arch_runners 键未声明", needle="arch_runners")
+    expect_fail(lambda: godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64"],
+                                        "arch_runners": {"arm64": 24.04}}}),
+        baseline), "arch_runners 值非字符串", needle="arch_runners")
+    expect_fail(lambda: godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64"], "arch_runners": "ubuntu-24.04-arm"}}),
+        baseline), "arch_runners 非对象", needle="arch_runners")
+    # 非法取值 fail-fast（绕过 schema 直接调 resolve 也拦得住）
+    for bad in ("wasm32", "arm64-v8a", "ARM64"):
+        expect_fail(lambda b=bad: godot_context.resolve_platforms(
+            _contract(platforms={"linux": {"arch": b}}), baseline),
+            f"arch={bad} 非法", needle="arch")
+        expect_fail(lambda b=bad: godot_context.resolve_platforms(
+            _contract(platforms={"linux": {"arch": [b]}}), baseline),
+            f"arch=[{bad}] 非法", needle="arch")
+    # 重复架构 / 非字符串形态 fail-fast
+    expect_fail(lambda: godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": ["arm64", "arm64"]}}), baseline),
+        "arch 重复", needle="重复")
+    expect_fail(lambda: godot_context.resolve_platforms(
+        _contract(platforms={"linux": {"arch": 64}}), baseline),
+        "arch 非字符串/数组", needle="arch")
+    # 未支持平台（macOS 用 matrix.arch，Web 由 variants 固定 wasm32）非空即拒
+    for plat in ("macos", "web"):
+        expect_fail(lambda p=plat: godot_context.resolve_platforms(
+            _contract(platforms={p: {"arch": "arm64"}}), baseline),
+            f"{plat} 配置 arch", needle="不支持配置")
+        expect_fail(lambda p=plat: godot_context.resolve_platforms(
+            _contract(platforms={p: {"arch": ["arm64"]}}), baseline),
+            f"{plat} 配置 arch 数组", needle="不支持配置")
+        # 留空仍合法
+        assert godot_context.resolve_platforms(
+            _contract(platforms={plat: {"arch": ""}}), baseline)[plat]["arch"] == ""
+        assert godot_context.resolve_platforms(
+            _contract(platforms={plat: {"arch": []}}), baseline)[plat]["arches"] == []
+    # schema 层同样拒绝非法取值
+    schema = load_schema(str(godot_context.CONTRACT_DIR / "contract.schema.json"))
+    bad_contract = _contract(platforms={"linux": {"arch": "wasm32"}})
+    apply_defaults(bad_contract, schema)
+    assert validate(bad_contract, schema), "schema 应拒绝 platforms.linux.arch=wasm32"
+    bad_array = _contract(platforms={"linux": {"arch": ["arm64", "wasm32"]}})
+    apply_defaults(bad_array, schema)
+    assert validate(bad_array, schema), "schema 应拒绝 arch 数组里的非法元素"
+    bad_type = _contract(platforms={"linux": {"arch": 64}})
+    apply_defaults(bad_type, schema)
+    assert validate(bad_type, schema), "schema 应拒绝 arch 的其它类型"
+    ok_contract = _contract(platforms={"linux": {"arch": "arm64"}})
+    apply_defaults(ok_contract, schema)
+    assert not validate(ok_contract, schema), "schema 应接受 platforms.linux.arch=arm64"
+    ok_array = _contract(platforms={"linux": {"arch": ["x86_64", "arm64"]}})
+    apply_defaults(ok_array, schema)
+    assert not validate(ok_array, schema), "schema 应接受 platforms.linux.arch 数组"
+    ok_empty = _contract(platforms={"linux": {"arch": []}})
+    apply_defaults(ok_empty, schema)
+    assert not validate(ok_empty, schema), "schema 应接受 platforms.linux.arch 空数组"
+    # platforms-json 携带 arch（构建/导出/产物名三处同源）
+    os.environ["REPO_SAFE"] = "my-game"
+    try:
+        out = godot_context.resolve_outputs(contract, baseline, "build")
+        out_multi = godot_context.resolve_outputs(
+            _contract(platforms={"linux": {"arch": ["x86_64", "arm64"]}}),
+            baseline, "build")
+    finally:
+        os.environ.pop("REPO_SAFE", None)
+    assert json.loads(out["platforms-json"])["linux"]["arch"] == "arm64"
+    assert json.loads(out["platforms-json"])["linux"]["arches"] == [{"arch": "arm64", "runner": ""}]
+    assert json.loads(out_multi["platforms-json"])["linux"]["arches"] == [
+        {"arch": "x86_64", "runner": ""}, {"arch": "arm64", "runner": ""}]
+    assert json.loads(out_multi["platforms-json"])["windows"]["arches"] == []
+
+
 @check("context 分语境定值：批 / release 期 platform/target=null；schema 校验 null；cache.key 已废除")
 def t_context_null_forms():
     os.environ.pop("CALLER_USES_REF", None)

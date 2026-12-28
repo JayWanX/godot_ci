@@ -238,7 +238,7 @@
     "platforms": {
       "type": "object",
       "default": {},
-      "description": "按平台覆写基线 platforms 段的字段（逐平台逐字段深合并，未声明字段沿用基线）。可覆写：build_runner（构建作业 runner）/ export_runner（导出作业 runner，改原生即可做代码签名）/ editor_archive（导出用编辑器档案后缀）/ variants（构建变体）。",
+      "description": "按平台覆写基线 platforms 段的字段（逐平台逐字段深合并，未声明字段沿用基线）。可覆写：build_runner（构建作业 runner）/ export_runner（导出作业 runner，改原生即可做代码签名）/ editor_archive（导出用编辑器档案后缀）/ variants（构建变体）/ arch（编译目标架构）/ arch_runners（按架构指定构建 runner）。arch 可写单个字符串或数组：单值 = 只编一个架构（行为同旧版）；数组 = 按架构矩阵展开，每架构一个编译 job，缓存键与产物名各带架构后缀互不覆盖；留空字符串或空数组 = 不追加 arch=，走引擎平台默认（linux/windows 跟随宿主架构，android/ios/visionos 默认 arm64）。取值须为 supported_arches 枚举之一。仅在 linux/windows/android/ios/visionos 生效（macOS 用 matrix.arch 全架构并行，Web 由 variants 固定 wasm32）。",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -246,6 +246,29 @@
           "build_runner": { "type": "string" },
           "export_runner": { "type": "string" },
           "editor_archive": { "type": "string" },
+          "arch": {
+            "default": "",
+            "description": "编译目标架构：字符串或字符串数组（数组 = 按架构矩阵展开，每架构一个 job；留空字符串 / 空数组 = 不追加 arch=，走引擎平台默认）。元素须为 supported_arches 枚举之一，重复元素由 resolve 期拒绝。",
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": ["", "x86_32", "x86_64", "arm32", "arm64", "rv64", "ppc64", "loongarch64"]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["x86_32", "x86_64", "arm32", "arm64", "rv64", "ppc64", "loongarch64"]
+                }
+              }
+            ]
+          },
+          "arch_runners": {
+            "default": {},
+            "description": "按架构指定构建 runner：键必须是 arch 数组成员（单值字符串形态时即该值），值为 runner 标签。未声明的架构回落平台 build_runner。多架构且各架构原生编译环境不同时必填——如 x86_64 用 ubuntu-24.04、arm64 用 ubuntu-24.04-arm；同一 runner 能原生编全部架构时可省略。",
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
           "variants": {
             "type": "array",
             "items": {

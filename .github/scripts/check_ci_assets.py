@@ -1281,6 +1281,118 @@ def check_platform_config_coverage():
         errors.append("平台基线 roles 段缺 resolve 键（链级作业 runner）")
 
 
+def _check_arch_value(label, plat, value):
+    """校验 platforms.<平台>.arch 的形态与元素枚举（string | string[]）。"""
+    supported = set(godot_context.SUPPORTED_ARCHES)
+    if isinstance(value, str):
+        if value != "" and value not in supported:
+            errors.append(
+                f"{label}: platforms.{plat}.arch 取值 {value!r} 非法；"
+                f"可用空串或 {list(godot_context.SUPPORTED_ARCHES)}")
+        if value != "" and plat not in godot_context.ARCH_CONFIGURABLE_PLATFORMS:
+            errors.append(
+                f"{label}: platforms.{plat}.arch 不可配置（仅 "
+                f"{list(godot_context.ARCH_CONFIGURABLE_PLATFORMS)} 支持；"
+                f"macOS 用 matrix.arch，Web 由 variants 固定 wasm32）")
+        return
+    if isinstance(value, list):
+        seen = set()
+        for elem in value:
+            if not isinstance(elem, str) or elem not in supported:
+                errors.append(
+                    f"{label}: platforms.{plat}.arch 元素 {elem!r} 非法；"
+                    f"数组元素须为 {list(godot_context.SUPPORTED_ARCHES)} 之一")
+            elif elem in seen:
+                errors.append(f"{label}: platforms.{plat}.arch 含重复元素 {elem!r}")
+            else:
+                seen.add(elem)
+        if value and plat not in godot_context.ARCH_CONFIGURABLE_PLATFORMS:
+            errors.append(
+                f"{label}: platforms.{plat}.arch 不可配置（仅 "
+                f"{list(godot_context.ARCH_CONFIGURABLE_PLATFORMS)} 支持）")
+        return
+    errors.append(
+        f"{label}: platforms.{plat}.arch 须为字符串或字符串数组，"
+        f"实际 {type(value).__name__}")
+
+
+def _check_arch_runners(label, plat, cfg):
+    """platforms.<平台>.arch_runners：键必须是 arch 成员，值须为非空字符串 runner 标签。"""
+    runners = cfg.get("arch_runners")
+    if runners is None:
+        return
+    if not isinstance(runners, dict):
+        errors.append(f"{label}: platforms.{plat}.arch_runners 须为对象（架构 → runner 标签），"
+                      f"实际 {type(runners).__name__}")
+        return
+    arch = cfg.get("arch", "")
+    members = arch if isinstance(arch, list) else [arch] if arch else []
+    for key, value in runners.items():
+        if members and key not in members:
+            errors.append(f"{label}: platforms.{plat}.arch_runners 含未声明架构 '{key}'；"
+                          f"键必须是 platforms.{plat}.arch 的成员之一")
+        if not isinstance(value, str) or value == "":
+            errors.append(f"{label}: platforms.{plat}.arch_runners.{key} 须为非空字符串 "
+                          f"runner 标签，实际 {value!r}")
+
+
+def check_platform_arch_shape():
+    """platforms.<平台>.arch 只允许 string | string[]，元素须在 supported_arches 枚举内；
+    arch_runners 键须为 arch 成员、值为非空 runner 标签。
+
+    放行数组形态（多架构矩阵）的同时，防止元素写错枚举或重复；schema 侧同步要求
+    contract.schema.json 的 oneOf 同时接受两种形态且枚举与 godot_context 同源。
+    """
+    schema_path = ROOT / ".github" / "contract" / "contract.schema.json"
+    if schema_path.is_file():
+        schema = read_json(str(schema_path), "contract.schema.json")
+        try:
+            arch_spec = (schema["properties"]["platforms"]["additionalProperties"]
+                         ["properties"]["arch"])
+        except (KeyError, TypeError):
+            errors.append(".github/contract/contract.schema.json: 未找到 "
+                          "platforms.additionalProperties.properties.arch（规则失锚）")
+        else:
+            one_of = arch_spec.get("oneOf") if isinstance(arch_spec, dict) else None
+            if not isinstance(one_of, list) or len(one_of) < 2:
+                errors.append(".github/contract/contract.schema.json: platforms.arch 须用 "
+                              "oneOf 同时接受 string 与 array")
+            else:
+                string_enum, array_enum = None, None
+                for branch in one_of:
+                    if not isinstance(branch, dict):
+                        continue
+                    if branch.get("type") == "string" and isinstance(branch.get("enum"), list):
+                        string_enum = set(branch["enum"])
+                    if branch.get("type") == "array" and isinstance(branch.get("items"), dict):
+                        items = branch["items"]
+                        if isinstance(items.get("enum"), list):
+                            array_enum = set(items["enum"])
+                expected = set(godot_context.SUPPORTED_ARCHES)
+                if string_enum != expected | {""}:
+                    errors.append(".github/contract/contract.schema.json: platforms.arch 的 "
+                                  "string 枚举须为 "" + supported_arches")
+                if array_enum != expected:
+                    errors.append(".github/contract/contract.schema.json: platforms.arch 的 "
+                                  "array 元素枚举须等于 supported_arches")
+    baseline_path = ROOT / ".github" / "contract" / "platform-baseline.json"
+    if baseline_path.is_file():
+        baseline = read_json(str(baseline_path), "platform-baseline.json")
+        for plat, cfg in (baseline.get("platforms") or {}).items():
+            if isinstance(cfg, dict):
+                if "arch" in cfg:
+                    _check_arch_value("platform-baseline.json", plat, cfg["arch"])
+                _check_arch_runners("platform-baseline.json", plat, cfg)
+    contract_path = ROOT / ".github" / "templates" / "ci-contract.json"
+    if contract_path.is_file():
+        contract = read_json(str(contract_path), "ci-contract.json")
+        for plat, cfg in (contract.get("platforms") or {}).items():
+            if isinstance(cfg, dict):
+                if "arch" in cfg:
+                    _check_arch_value("templates/ci-contract.json", plat, cfg["arch"])
+                _check_arch_runners("templates/ci-contract.json", plat, cfg)
+
+
 def check_template_ref_consistency():
     """跨仓坐标一致：模板触发器 uses:@ref / caller-uses-ref / 契约 ci.ref /
     两处 $schema URL 的 ref 段同值；ci.repository 与 URL 的 owner/repo 一致。
@@ -1789,6 +1901,7 @@ def main() -> int:
     check_compat_scalar_coverage()
     check_platform_target_gates()
     check_platform_config_coverage()
+    check_platform_arch_shape()
     check_no_fallback_constants()
     check_export_package_naming_centralized()
     check_cache_key_parity()

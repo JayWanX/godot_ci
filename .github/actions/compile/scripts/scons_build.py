@@ -5,9 +5,10 @@
 1. driver flags：resolve_scons_flags（overrides 模式）计算的补传片段——命令行非 auto
    的具体值才能压住 profile 同名赋值与平台 get_flags() 覆盖；
 2. 平台名映射：CI 契约平台名 → SCons 平台名（linux → linuxbsd，唯一映射点）；
-3. scons-flags：shlex 拆分后原样追加（用户显式值位于最后，SCons 对重复键取后者）；
-4. 条件参数：build_profile / profile / modules 仅在提供时传递；
-5. 固定尾部：cache_path=<dir> redirect_build_objects=no。
+3. 平台架构：契约 platforms.<平台>.arch 非空时追加 arch=<值>（空串不传，走引擎默认）；
+4. scons-flags：shlex 拆分后原样追加（用户显式值位于最后，SCons 对重复键取后者）；
+5. 条件参数：build_profile / profile / modules 仅在提供时传递；
+6. 固定尾部：cache_path=<dir> redirect_build_objects=no。
 
 BUILD_NAME：PR 事件为 gh-<number>，否则 gh（经进程级 env 传给 scons）。
 加密密钥经调用方注入的进程级 env（SCRIPT_AES256_ENCRYPTION_KEY）随子进程继承，
@@ -31,7 +32,7 @@ import resolve_scons_flags as rsf  # noqa: E402
 
 
 def build_args(platform, target, scons_flags, scons_cache,
-               build_profile_path, profile_path, modules_dir) -> list:
+               build_profile_path, profile_path, modules_dir, arch="") -> list:
     # 传 platform：profile.py 若按平台写条件，overrides 的判定必须用本次真实平台，
     # 否则会把别的平台的条件赋值当成无条件成立、再补传进命令行压掉它。
     profile = rsf.parse_profile(profile_path, platform)
@@ -43,6 +44,9 @@ def build_args(platform, target, scons_flags, scons_cache,
     scons_platform = godot_context.CONTRACT_TO_SCONS_PLATFORM[platform]
     args = [f"platform={scons_platform}", f"target={target}"]
     args += [f"{k}={'yes' if v else 'no'}" for k, v in sorted(overrides.items())]
+    # 平台架构位于 driver flags 之后、用户 scons_flags 之前：用户显式 arch= 仍可覆盖。
+    if arch:
+        args.append(f"arch={arch}")
     args += shlex.split(scons_flags) if scons_flags else []
     if build_profile_path:
         args.append(f"build_profile={build_profile_path}")
@@ -68,6 +72,8 @@ def main() -> int:
     ap.add_argument("--target", required=True,
                     choices=("editor", "template_debug", "template_release"),
                     help="编译目标档位")
+    ap.add_argument("--arch", default="",
+                    help="编译目标架构（契约 platforms.<平台>.arch；空则不追加 arch=）")
     ap.add_argument("--scons-flags", default="", help="合并钩子后的完整 SCons 标志")
     ap.add_argument("--scons-cache", required=True, help="SCons 缓存路径（cache_path=）")
     ap.add_argument("--build-profile-path", default="", help=".gdbuild 路径（空则省略）")
@@ -79,7 +85,7 @@ def main() -> int:
 
     cmd_args = build_args(args.platform, args.target, args.scons_flags, args.scons_cache,
                           args.build_profile_path, args.profile_path,
-                          args.modules_dir)
+                          args.modules_dir, arch=args.arch)
     print("编译参数：" + " ".join(cmd_args))
 
     if args.dry_run:
