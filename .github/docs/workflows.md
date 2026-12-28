@@ -90,15 +90,17 @@ Runner 与工具链版本取自平台基线（`contract/platform-baseline.json`�
 
 | 平台 | 构建特征 |
 | --- | --- |
-| Linux | 产物可 `godot --version` 直接验证 |
+| Linux | 产物可 `godot --version` 直接验证；`platforms.linux.arch` 可写数组同时编多个架构 |
 | Windows | MSVC；D3D12 / ANGLE / WinRT / AccessKit 按需自动下载 |
 | macOS | x86_64 与 arm64 并行构建，再由 `merge` job 用 `lipo` 合并为 universal |
 | Android | `editor` 产 arm64，含 Horizon OS / PICO OS 变体；导出模板含 Gradle 模板生成。`editor` 配了 `ANDROID_KEYSTORE_*` 则用该 keystore 做 release 签名，否则用 debug 签名（applicationId 带 `.release` 后缀） |
-| iOS | 经 `ios-visionos-build.yml`，按所选 `target` 构建单任务 |
-| visionOS | 经 `ios-visionos-build.yml`（`platform=visionos`），按所选 `target` 构建单任务 |
+| iOS | 经 `ios-visionos-build.yml`，按所选 `target` × `arch` 展开矩阵 |
+| visionOS | 经 `ios-visionos-build.yml`（`platform=visionos`），按所选 `target` × `arch` 展开矩阵 |
 | Web | 变体集合与编译参数由平台基线 `platforms.web.variants` 渲染，均为 wasm32（wasm64 产物尚不可用）；不要在工作流里内联变体或 flags |
 
-**构建目标**：除 `web` 外全部平台支持 `editor` / `template_debug` / `template_release` 三档；`web` 只支持后两档——Emscripten 目标构建不出桌面编辑器。支持表判据是**该 target 在该平台上能否编出来**，不是 CI 能否在 runner 上跑起来验证：wasm / iOS / visionOS 产物无法在 runner 执行，但编译完全成立、产物照常上传，验证由使用者在本机完成。6 个 `*-build.yml` 结构统一：一个 `build` job（macOS 另加 `merge` job），公共步骤「恢复缓存 → 安装依赖 → 注入配置 → 探测依赖 → 编译 → 保存缓存」收在 `build-pipeline` composite 里，各平台只写检出与产物处理；**`target` 是矩阵维度**：每个档位各展开一个 job（macOS 与 Web 另有架构 / 变体维度，与档位相乘），故一次触发可同时产出编辑器与模板，不产生空跑 job。
+**构建目标**：除 `web` 外全部平台支持 `editor` / `template_debug` / `template_release` 三档；`web` 只支持后两档——Emscripten 目标构建不出桌面编辑器。支持表判据是**该 target 在该平台上能否编出来**，不是 CI 能否在 runner 上跑起来验证：wasm / iOS / visionOS 产物无法在 runner 执行，但编译完全成立、产物照常上传，验证由使用者在本机完成。6 个 `*-build.yml` 结构统一：一个 `build` job（macOS 另加 `merge` job），公共步骤「恢复缓存 → 安装依赖 → 注入配置 → 探测依赖 → 编译 → 保存缓存」收在 `build-pipeline` composite 里，各平台只写检出与产物处理；**`target` 是矩阵维度**：每个档位各展开一个 job（macOS 与 Web 另有架构 / 变体维度，与档位相乘），故一次触发可同时产出编辑器与模板，不产生空跑 job；**`arch` 也是矩阵维度**：契约 `platforms.<平台>.arch` 写成数组时按「档位 × 架构」展开，每架构一个 job（缓存键与产物名各带架构后缀互不覆盖）；留空 / 空数组退化为单值空串，行为与旧版单架构一致。
+
+**目标架构**：契约 `platforms.<平台>.arch` 可选，写**单个字符串**或**字符串数组**，取值 `""` 或引擎 `supported_arches` 之一（`x86_32` / `x86_64` / `arm32` / `arm64` / `rv64` / `ppc64` / `loongarch64`）。**留空 / 空数组 = 不追加 `arch=`**，走引擎平台默认：linux / windows 跟随宿主架构（`detect_arch()`），android / ios / visionos 平台默认 arm64。**数组 = 按架构矩阵展开**：resolve 把每个架构归一化成 `arches` 数组，经 `platforms-json` → 平台 build workflow 的 `arches-json` input → `strategy.matrix.arch`，每个架构 × 每个档位各展开一个 job；每 job 的 `matrix.arch` 经 `build-pipeline` / `compile` → scons 命令行 `arch=<值>` 透传（位于 driver flags 之后、用户 `scons-flags` 之前，用户显式 `arch=` 仍可覆盖）。产物名与缓存键带架构维度：产物名模板未含 `{arch}` 时追加 `_<arch>` 末段（android 留空仍追加平台默认 `_arm64`）；缓存键 `<platform>_<target>[_<arch>]` 在 arch 非空时带 `_<arch>`（android 留空保留既有 `_arm64`）。单值字符串行为与旧版完全一致（退化为单 job，命令行不出现 `arch=` 键）。**仅 `linux` / `windows` / `android` / `ios` / `visionos` 可配置**：macOS 固定 `matrix.arch` 全架构并行后 `lipo` 合并，Web 由 `platforms.web.variants` 固定 wasm32；在这两个平台写非空 `arch` 在 resolve 期 fail-fast。数组元素重复、非字符串或不在枚举内也在 resolve 期 fail-fast。arm64 runner 上构建 linux arm64 编辑器即：契约 `platforms.linux.arch = "arm64"` 且 `platforms.linux.build_runner = "ubuntu-24.04-arm"`；手机自跑 arm64 又发 x86_64 发行版即 `platforms.linux.arch = ["arm64", "x86_64"]`（同时出两个编译 job）。**各架构原生编译环境不同时用 `arch_runners` 按架构分 runner**：`platforms.linux.arch_runners = { "arm64": "ubuntu-24.04-arm", "x86_64": "ubuntu-24.04" }`——引擎 linuxbsd 交叉编译只支持 x86 宿主（`platform/linuxbsd/detect.py` 的 TODO），ARM64 runner 上 `arch=x86_64` 会用宿主 gcc 无标记编译、产出实为 ARM64 却标着 x86_64 的坏产物，故双架构必须各回各家原生编。未声明的架构回落平台 `build_runner`；`arch_runners` 的键必须是 `arch` 成员，resolve 期校验。`setup-scons` 的 `python-architecture` 默认留空跟随宿主架构（写死 `x64` 会让 arm64 runner 装错 Python）。
 
 构建完成后：Linux / Windows / macOS（含 merge job）对产物跑 `godot --version`；Android 检查 APK / AAR / zip 产物存在（`editor` 另校验签名身份，见下）；Web wasm、iOS / visionOS 产物无法在 runner 执行，仅上传不测试。
 
@@ -113,7 +115,7 @@ Runner 与工具链版本取自平台基线（`contract/platform-baseline.json`�
 | `build_naming` | 编译产物（引擎模板 / 编辑器） | `{prefix}` `{platform}` `{target}` `{arch}` `{variant}` | `{prefix}_{platform}_{target}` |
 | `export_naming` | 导出产物（预设 zip / Release 附件） | `{prefix}` `{platform}` `{preset}` | `{prefix}_{preset}` |
 
-- 模板未含 `{arch}` 时按平台默认追加（android=arm64）；未含 `{variant}` 时调用方给了变体就作为末段追加。前缀取契约 `artifacts.prefix`，留空取项目仓库名安全形式。
+- 模板未含 `{arch}` 时，平台配置的 `platforms.<平台>.arch` 非空即追加 `_<arch>`；多架构（数组）时该 job 的 `matrix.arch` 逐个追加 `_<arch>`，同一次运行内各架构产物名互不覆盖；android 留空仍追加平台默认 `_arm64`（其余平台留空不追加）。未含 `{variant}` 时调用方给了变体就作为末段追加。前缀取契约 `artifacts.prefix`，留空取项目仓库名安全形式。
 - **macOS**：单架构产物名带 `_<arch>` 段，`merge` job 合并后去掉该段；template_release 的 universal 二进制装入引擎源码 `misc/dist/macos_template.app` 脚手架打包为 `macos.zip`——macOS 导出模板必须是含 app bundle 的 zip，裸二进制不被接受。
 - **变体**：Android 有 `_horizonos` / `_picoos`，Web 有 `_threads` / `_nothreads`，作为末段追加。
 - `export_naming` 默认不拼 `{platform}`，因为 Godot 预设名本身普遍带平台（`macOS` / `Windows Desktop` / `Linux/X11`），再拼一次会得到 `windows_windows_desktop` 这类重复名；预设名跨平台通用（如各平台都叫 `Release`）时改用 `{prefix}_{platform}_{preset}`。
@@ -300,7 +302,7 @@ engine-release.yml
 
 ### 注意事项
 
-- 附件名即编译产物名：契约 `artifacts.build_naming` 渲染的 `<prefix>_<platform>_<target>[_<arch>][_<variant>]` + `.7z`；一次运行的全部平台 × 全部档位产物落在同一 Release（`engine.target` 写多档即同时出编辑器与模板）
+- 附件名即编译产物名：契约 `artifacts.build_naming` 渲染的 `<prefix>_<platform>_<target>[_<arch>][_<variant>]` + `.7z`；一次运行的全部平台 × 全部档位 × 全部架构产物落在同一 Release（`engine.target` 写多档即同时出编辑器与模板，`platforms.<平台>.arch` 写多架构即各架构分别出包）
 - publish 按 `*.7z` 后缀收集附件，产物名不进 workflow；构建链的扩展包 artifact（hooks-bundle）内容非 `.7z`，被天然排除
 - 需要 `contents: write` 权限（内置 token 即可，无需额外 secret）；`--clobber` 覆盖同名附件，重跑安全；不调用 `prune_release_assets.py`（附件名不属于 `export_naming` 的产物家族）
 - **无扩展链**：本链不注册任何钩子锚点（`hooks-anchors.json` 无本链条目），构建链自身的钩子仍随 `build.yml` 生效
@@ -333,7 +335,7 @@ if os.environ.get("SCONS_PLATFORM") == "android":
 
 ## 通用注意事项
 
-- **resolve 期校验**：`target` / `platform` 做白名单校验，并按平台 × target 支持表逐组合拒绝（如 web+editor）；注入防护与并发组构成的内部设计见 [ci-architecture.md](ci-architecture.md#编译参数注入内部)
+- **resolve 期校验**：`target` / `platform` 做白名单校验，并按平台 × target 支持表逐组合拒绝（如 web+editor）；`platforms.<平台>.arch` 做形态（string | string[]）、枚举、重复元素与平台白名单校验（macOS / Web 非空即拒）；注入防护与并发组构成的内部设计见 [ci-architecture.md](ci-architecture.md#编译参数注入内部)
 - **依赖固定**：所有第三方 Actions 均固定到 40 位 commit SHA；更新策略见 [`.github/dependabot.yml`](../dependabot.yml)（周期、分组、PR 上限以该文件为准）
 - **并发控制**：`build.yml` / `export.yml` 相同组内重复触发排队执行，`project-release.yml` / `engine-release.yml` 相同 ref 的新触发会取消进行中的旧运行
 

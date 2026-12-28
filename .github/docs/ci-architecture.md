@@ -103,6 +103,8 @@ CI 与项目的边界、职责划分与可机读判据，兼收四链内部机�
 
 ```
 CACHE_KEY    = <platform>_<target>[_<arch>]|<engine-sha>|<config-hash>|<source-hash>|<hooks-sha>
+# arch 维度 = 该 job 的 matrix.arch.arch（契约 platforms.<平台>.arch 数组逐项展开；留空走平台默认）
+# 构建 runner 同理按架构取：matrix.arch.runner 非空时覆盖平台 build_runner（arch_runners 映射）
 config-hash  = sha256(profile, gdbuild, modules_tree, base_scons_flags, encryption_key,
                       plan_json, hook_output_digests[cache_impact=config])[:8]
 source-hash  = sha256(engine-sha, source_patch_digests,
